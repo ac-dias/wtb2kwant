@@ -4,6 +4,8 @@
 
 # wtb2kwant
 
+**Documentation:** <https://ac-dias.github.io/wtb2kwant/>
+
 **wtb2kwant** converts tight-binding Hamiltonians in the
 [WanTiBEXOS](https://github.com/ac-dias/wantibexos) format into a
 self-contained **[Kwant](https://kwant-project.org) Python script**. You can then use
@@ -274,7 +276,8 @@ python tests/validate_spin.py              # SP/SOC report (~20 min)
 
 ## Documentation
 
-The full manual (in English) is in [`manual/`](manual/): `manual/wtb2kwant_manual.pdf`.
+The full manual (in English) is in [`manual/`](manual/): `manual/wtb2kwant_manual.pdf`. The same content is on the
+documentation site, <https://ac-dias.github.io/wtb2kwant/> (MkDocs sources in `docs/` and `mkdocs.yml`).
 It covers the input formats, the conventions, how the folding and supercells work, the
 API of the generated script, and the validation.
 

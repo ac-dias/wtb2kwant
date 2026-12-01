@@ -15,3 +15,7 @@ manual/*.synctex.gz
 # notas locais do Claude Code (caminhos e ambiente desta máquina)
 CLAUDE.md
 .claude/
+# site (MkDocs): gerado; figuras e PDF são copiados de manual/ no build
+site/
+docs/figures/
+docs/wtb2kwant_manual.pdf

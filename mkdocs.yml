@@ -1,0 +1,61 @@
+site_name: wtb2kwant
+site_description: From WanTiBEXOS tight-binding Hamiltonians to Kwant transport scripts
+site_url: https://ac-dias.github.io/wtb2kwant/
+repo_url: https://github.com/ac-dias/wtb2kwant
+repo_name: ac-dias/wtb2kwant
+edit_uri: ""
+copyright: Copyright &copy; Alexandre Dias &mdash; MIT License
+
+theme:
+  name: material
+  logo: wtb2kwant_logo.png
+  favicon: wtb2kwant_logo.png
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Installation: installation.md
+      - Quick start: quickstart.md
+      - Input files: inputs.md
+      - Command-line reference: cli.md
+      - The generated script: script.md
+  - Theory:
+      - Conventions and algorithms: algorithms.md
+  - Validation: validation.md
+  - Roadmap: roadmap.md
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
