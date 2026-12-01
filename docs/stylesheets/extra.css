@@ -1,0 +1,38 @@
+/* Barra lateral de navegação (esquerda) com fundo azul, só em telas largas
+   (em telas estreitas ela vira o menu deslizante padrão do Material). */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary .md-sidebar__scrollwrap {
+    background-color: var(--wtb-sidebar-bg);
+    border-radius: 0.4rem;
+    margin: 0 0.4rem;
+    padding: 0.6rem 0;
+  }
+  /* camadas internas do Material têm fundo próprio: deixar transparentes */
+  .md-sidebar--primary .md-nav,
+  .md-sidebar--primary .md-nav__title {
+    background-color: transparent;
+    box-shadow: none;
+  }
+  .md-sidebar--primary .md-nav__title,
+  .md-sidebar--primary .md-nav__link {
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .md-sidebar--primary .md-nav__item--section > .md-nav__link {
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .md-sidebar--primary .md-nav__link:hover,
+  .md-sidebar--primary .md-nav__link:focus {
+    color: #a7ffeb;
+  }
+  .md-sidebar--primary .md-nav__link--active,
+  .md-sidebar--primary .md-nav__item .md-nav__link--active {
+    color: #64ffda;
+    font-weight: 700;
+  }
+  .md-sidebar--primary .md-sidebar__scrollwrap {
+    scrollbar-color: rgba(255, 255, 255, 0.4) transparent;
+  }
+}
+:root { --wtb-sidebar-bg: #2f3f9e; }
+[data-md-color-scheme="slate"] { --wtb-sidebar-bg: #1e2761; }
