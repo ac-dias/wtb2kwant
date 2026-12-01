@@ -94,3 +94,58 @@ def test_parallel_conductance_and_iv(tmp_path):
     V = np.array([-1.5, -0.4, 0.4, 1.5])
     Iv = km.landauer_current(Eg, Tr, V)
     assert np.allclose(Iv[:2], -Iv[:1:-1])
+
+
+def test_ribbon_fermi_level(tmp_path):
+    """Nível de Fermi da fita neutra: bulk isolante com 7 estados/célula; o mu das fitas
+    bate com uma contagem direta nas bandas densas; ribbon_hsk igual às componentes de Fourier."""
+    pytest.importorskip("kwant")
+    path = tmp_path / "km3.py"
+    path.write_text(generate_script(_model(), ["test"]))
+    spec = importlib.util.spec_from_file_location("km3", path)
+    km = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(km)
+    km.HOP_CUTOFF = 1e-3
+    q, bi = km.bulk_site_occupations(mesh=12)
+    assert bi["insulator"] and abs(bi["electrons_per_cell"] - 7) < 1e-9
+    for kind in ("zigzag", "armchair"):
+        rib = km.make_ribbon(kind, 14.0)
+        mu, inf = km.ribbon_fermi_level(rib, bulk_mesh=12, info=True)
+        nat = km.ribbon_info(rib)
+        qm = dict(zip([s["name"] for s in km.SITES], q))
+        assert abs(inf["electrons"] - sum(qm[k] * v for k, v in nat.items())) < 1e-9
+        hk, _ = km.ribbon_hsk(rib)
+        dns, Hd, _ = km._ribbon_fourier(rib)
+        k0 = 0.37
+        assert np.allclose(hk(k0), np.tensordot(np.exp(1j * k0 * dns), Hd, axes=(0, 0)))
+        if inf["insulator"]:
+            continue
+        ks, E = km.ribbon_bands(rib, 2001)
+        E = E[:-1]
+        f = lambda m: km.fermi(E, m, inf["kT"]).sum() / len(E) - inf["electrons"]
+        lo, hi = E.min() - 1, E.max() + 1
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
+        assert abs(mu - mid) < 2e-3
+
+
+def test_run_iv_fermi_reference(tmp_path):
+    """run_iv: mu0 padrão = nível de Fermi da fita neutra; 'bulk' = E_F do cristal; a corrente
+    é a de landauer_current com esse mu0 e T(E) na malha relativa devolvida."""
+    pytest.importorskip("kwant")
+    path = tmp_path / "km4.py"
+    path.write_text(generate_script(_model(), ["test"]))
+    spec = importlib.util.spec_from_file_location("km4", path)
+    km = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(km)
+    km.HOP_CUTOFF = 3e-3
+    for ref in ("ribbon", "bulk"):
+        erel, V, res = km.run_iv((12.0, 12.0), vmax=0.6, nv=4, de=0.05, length=20.0, nproc=2,
+                                 output=str(tmp_path / f"iv_{ref}.png"), fermi_ref=ref)
+        for kind in ("zigzag", "armchair"):
+            mu = res["mu0"][kind]
+            expect = km.ribbon_fermi_level(km.make_ribbon(kind, 12.0)) if ref == "ribbon" else 0.0
+            assert abs(mu - expect) < 1e-9
+            I = km.landauer_current(mu + erel, res[kind][0], V, mu0=mu)
+            assert np.allclose(I, res[kind][1])

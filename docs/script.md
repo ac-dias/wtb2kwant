@@ -29,9 +29,11 @@
 | `spin_transmission(fsyst, E)`                         | The same at one energy, from the NEGF formula.                                                                                                                                             |
 | `orbital_spins()`, `has_spin_labels()`                | Spin ($\pm1$) of each orbital from the `up:`/`dn:` labels; whether spin-resolved transport is available.                                                                                   |
 | `channel_count(rib, energies)`                        | Number of right-moving bands: the expected $T$ of a perfect ribbon.                                                                                                                        |
+| `ribbon_fermi_level(rib, kT, nk, info)` | Fermi level of the neutral ribbon (charge neutrality with the bulk Mulliken charges of each site); see [Fermi level of a ribbon](#ribbon-fermi-level). |
+| `bulk_site_occupations(mesh, kT)` | Mulliken occupation of each site in the neutral 2D crystal. |
 | `ribbon_info`, `plot_ribbon_top`                      | Sites per cell; top view of the ribbon.                                                                                                                                                    |
 | `landauer_current(E, T, V, kT)`                       | Landauer current $I(V)$ in $\mu$A from a tabulated $T(E)$.                                                                                                                                 |
-| `run_iv(widths, vmax, ...)`                           | Fine $T(E)$ and $I$–$V$ curves of both ribbons, with figure and data files (spin-resolved for SP/SOC). Returns `(energies, biases, res)`, with `res[kind] = (T, I, spin)`.                 |
+| `run_iv(widths, vmax, ...)`                           | Fine $T(E)$ and $I$–$V$ curves of both ribbons, with figure and data files (spin-resolved for SP/SOC), with $\mu_0$ = Fermi level of each neutral ribbon by default (`fermi_ref`). Returns `(energies, biases, res)`, with `res[kind] = (T, I, spin)`.                 |
 
 ## Command-line options of the example
 
@@ -42,10 +44,12 @@
                           [--hop-cutoff X] [--length L] [--nproc P] [-o FIGURE]
     # SP/SOC only
                           [--no-spin] [--spin-projection {modes,sym,block,conservation}]
+# --iv only
+                          [--fermi {ribbon,bulk}]
 
 Widths and lengths are in Å (default 20 and 30). The energy window defaults to $[-3, 3]$ eV around $E_F$, sampled with `--ne` 61 energies for $T(E)$. The output is the figure (default `bands_ribbons.png`) and, when transport is enabled, `<figure>_transmission.dat` with the columns $E$, $T_\text{zigzag}$ and $T_\text{armchair}$.
 
-With `--iv`, the script skips the band plots. It computes $T(E)$ on a fine grid (step `--de`, default 0.01 eV) and the $I$–$V$ curves at `--temperature` (default 300 K), using the method of [Current–voltage characteristics](validation.md#current-voltage). The bias range is set with `--vrange VMIN VMAX`. The default is 0 to 3 V; `--vmax V` is a shortcut for `--vrange 0 V`. Negative biases are allowed: with symmetric bias $I(-V)=-I(V)$. The energy window of $T(E)$ automatically covers $E_F \pm [\max(|V_\text{min}|,|V_\text{max}|)/2 + 10k_BT]$. The number of bias points is set with `--nv` (default 61). If `--hop-cutoff` is not given, it uses $10^{-3}$ eV. The outputs are `iv_ribbons.png`, `iv_ribbons_T.dat` and `iv_ribbons_IV.dat`.
+With `--iv`, the script skips the band plots. It computes $T(E)$ on a fine grid (step `--de`, default 0.01 eV) and the $I$–$V$ curves at `--temperature` (default 300 K), using the method of [Current–voltage characteristics](validation.md#current-voltage). The bias range is set with `--vrange VMIN VMAX`. The default is 0 to 3 V; `--vmax V` is a shortcut for `--vrange 0 V`. Negative biases are allowed: with symmetric bias $I(-V)=-I(V)$. The energy window of $T(E)$ automatically covers $E_F \pm [\max(|V_\text{min}|,|V_\text{max}|)/2 + 10k_BT]$. The number of bias points is set with `--nv` (default 61). If `--hop-cutoff` is not given, it uses $10^{-3}$ eV. The outputs are `iv_ribbons.png`, `iv_ribbons_T.dat` and `iv_ribbons_IV.dat`. The zero-bias chemical potential $\mu_0$ is, by default (`--fermi ribbon`), the Fermi level of each neutral ribbon ([Fermi level of a ribbon](#ribbon-fermi-level)), computed with the same hopping cutoff as the transmission; $T(E)$ is then tabulated and written relative to that level, one per ribbon, and the `.dat` headers record the shift from the bulk $E_F$. `--fermi bulk` uses the bulk Fermi level instead, as before version 0.4.0.
 
 For SP and SOC models whose orbitals carry `up:`/`dn:` labels, both modes also resolve the transmission (and, with `--iv`, the current) by spin channel ([Spin-resolved transport](#spin-resolved-transport)). The components are drawn in the transmission panels and appended as extra columns to the `.dat` files (`T_<ribbon>_<s'><s>`, `I_<ribbon>_<s'><s>`). With `--iv`, a second figure `iv_ribbons_spin.png` shows $T_{\sigma'\sigma}(E)$ and $I_{\sigma'\sigma}(V)$ for each ribbon. `--no-spin` turns this off.
 
@@ -70,6 +74,27 @@ syst = make_two_terminal("zigzag", width=20.0, length=30.0).finalized()
 Ts = spin_conductance(syst, [-0.5, 0.0, 0.5])
 Ts["uu"], Ts["dd"], Ts["ud"] + Ts["du"], Ts["mix"]
 ```
+
+## Fermi level of a ribbon {#ribbon-fermi-level}
+
+Kwant has no Fermi level of its own: the energy is just the argument of `kwant.smatrix`, and its meaning comes from the zero of the Hamiltonian. In the generated script that zero is the DFT Fermi level of the **2D crystal** (`SHIFT_TO_FERMI = True`), and a ribbon cut from it keeps the same zero. The edges, however, add states (for example the metallic edge bands of MoS₂ ribbons), and the neutral ribbon generally has a different Fermi level.
+
+`ribbon_fermi_level(rib)` estimates it from charge neutrality:
+
+1.  `bulk_site_occupations()` computes the Mulliken occupation $q_s$ of every site in the neutral crystal, $q_i=\sum_{n\mathbf{k}} f_{n\mathbf{k}}\,\mathrm{Re}\,[c_{in}^*(S c_n)_i]$, on a $24\times24$ mesh. If a gap lies within 0.1 eV of the file's $E_F$ (VASP usually puts $E_F$ at the valence-band top), the bands below the gap are full and the count is an integer.
+2.  Every site of the ribbon cell gets the charge of its site in the crystal, which also works for edges that are not stoichiometric, and $\mu$ solves $\frac{1}{N_k}\sum_{nk} f(E_{nk}-\mu) = \sum_{\text{sites}} q_s$ (Fermi–Dirac, default $k_BT$ = 300 K).
+3.  If the ribbon is insulating (the same number of states below $\mu$ at every $k$) the count does not fix $\mu$, and the function returns midgap.
+
+It is fast: $H(k)$ and $S(k)$ are built in batches from their Fourier components, only eigenvalues are computed (generalized problem through a Cholesky factorization), half of the zone is used when $E(k)=E(-k)$, and the $k$ mesh is doubled from 64 points until $\mu$ changes by less than 1 meV. For the 20 Å MoS₂ ribbons it takes 0.3–0.6 s (the bulk occupations, about 5 s, are cached) and agrees with a direct count on 4000 $k$-points to 0.1 meV.
+
+```python
+from kwant_model import make_ribbon, ribbon_fermi_level
+rib = make_ribbon("zigzag", width=20.0)
+mu, info = ribbon_fermi_level(rib, info=True)   # same energy scale as the script
+info["shift"], info["insulator"], info["gap"]   # shift from the bulk E_F (eV)
+```
+
+The example `main()` draws this level on the ribbon bands (blue dash-dot line) and prints the shift. For the 20 Å MoS₂ ribbons it is −0.11 eV (zigzag) and +0.18 eV (armchair): in both cases $E_F$ is pinned in the edge bands. It is the default zero-bias chemical potential of the Landauer current in `run_iv` and `--iv` (`fermi_ref="ribbon"`, `--fermi ribbon`); with `landauer_current`, pass `mu0=mu`. The estimate is rigid-band: there is no self-consistent charge redistribution and no edge reconstruction or passivation.
 
 ## Ribbon geometry
 

@@ -34,7 +34,7 @@
 \title{\includegraphics[width=0.32\linewidth]{figures/wtb2kwant_logo.png}\\[10pt]
 \tool{} --- User Manual\\[4pt]
 \large From \wtb{} tight-binding Hamiltonians to Kwant transport scripts}
-\author{Version 0.3.3}
+\author{Version 0.4.0}
 \date{\today}
 
 \begin{document}
@@ -89,7 +89,7 @@ $\;\longrightarrow\;$ \tool{} $\;\longrightarrow\;$
         (Section~\ref{sec:validation}).
 \end{itemize}
 
-\paragraph{Status (v0.3.3).}
+\paragraph{Status (v0.4.0).}
 \begin{itemize}[nosep]
   \item Supported:
         \begin{itemize}[nosep]
@@ -528,10 +528,13 @@ Function & Description \\
   the \code{up:}/\code{dn:} labels; whether spin-resolved transport is available. \\
 \code{channel\_count(rib, energies)} & Number of right-moving bands: the expected $T$ of a
   perfect ribbon. \\
+\code{ribbon\_fermi\_level(rib, kT, nk, info)} & Fermi level of the neutral ribbon, from charge
+  neutrality with the bulk Mulliken charges of each site (Section~\ref{sec:ribbon-ef}). \\
+\code{bulk\_site\_occupations(mesh, kT)} & Mulliken occupation of each site in the neutral 2D crystal. \\
 \code{ribbon\_info}, \code{plot\_ribbon\_top} & Sites per cell; top view of the ribbon. \\
 \code{landauer\_current(E, T, V, kT)} & Landauer current $I(V)$ in $\mu$A from a tabulated $T(E)$. \\
 \code{run\_iv(widths, vmax, ...)} & Fine $T(E)$ and $I$--$V$ curves of both ribbons, with figure and data files
-  (spin-resolved for SP/SOC). Returns \code{(energies, biases, res)}, with
+  (spin-resolved for SP/SOC), with $\mu_0$ = Fermi level of each neutral ribbon by default (\code{fermi\_ref}). Returns \code{(energies, biases, res)}, with
   \code{res[kind] = (T, I, spin)}. \\
 \bottomrule
 \end{tabular}
@@ -543,7 +546,8 @@ python kwant_model.py [--width-zz W] [--width-ac W] [--emin E] [--emax E]
                       [--nk NK] [--no-transport] [--ne NE] [--length L]
                       [--nproc P] [--hop-cutoff X] [-o FIGURE]
 python kwant_model.py --iv [--vrange VMIN VMAX] [--nv NV] [--de DE] [--temperature K]
-                      [--hop-cutoff X] [--length L] [--nproc P] [-o FIGURE]
+                      [--fermi {ribbon,bulk}] [--hop-cutoff X] [--length L]
+                      [--nproc P] [-o FIGURE]
 # SP/SOC only
                       [--no-spin] [--spin-projection {modes,sym,block,conservation}]
 \end{lstlisting}
@@ -562,6 +566,11 @@ energy window of $T(E)$ automatically covers
 $E_F \pm [\max(|V_\text{min}|,|V_\text{max}|)/2 + 10k_BT]$. The number of bias points is
 set with \code{--nv} (default 61). If \code{--hop-cutoff} is not given, it uses $10^{-3}$\,eV. The
 outputs are \code{iv\_ribbons.png}, \code{iv\_ribbons\_T.dat} and \code{iv\_ribbons\_IV.dat}.
+The zero-bias chemical potential $\mu_0$ is, by default (\code{--fermi ribbon}), the Fermi level
+of each neutral ribbon (Section~\ref{sec:ribbon-ef}), computed with the same hopping cutoff as
+the transmission; $T(E)$ is then tabulated and written relative to that level, one per ribbon,
+and the \code{.dat} headers record the shift from the bulk $E_F$. \code{--fermi bulk} uses the
+bulk Fermi level instead, as before version 0.4.0.
 
 For SP and SOC models whose orbitals carry \code{up:}/\code{dn:} labels, both modes also
 resolve the transmission (and, with \code{--iv}, the current) by spin channel
@@ -627,6 +636,46 @@ syst = make_two_terminal("zigzag", width=20.0, length=30.0).finalized()
 Ts = spin_conductance(syst, [-0.5, 0.0, 0.5])
 Ts["uu"], Ts["dd"], Ts["ud"] + Ts["du"], Ts["mix"]
 \end{lstlisting}
+
+\subsection{Fermi level of a ribbon}\label{sec:ribbon-ef}
+Kwant has no Fermi level of its own: the energy is just the argument of \code{kwant.smatrix},
+and its meaning comes from the zero of the Hamiltonian. In the generated script that zero is
+the DFT Fermi level of the \emph{2D crystal} (\code{SHIFT\_TO\_FERMI = True}), and a ribbon cut
+from it keeps the same zero. The edges, however, add states (for example the metallic edge
+bands of MoS$_2$ ribbons), and the neutral ribbon generally has a different Fermi level.
+\code{ribbon\_fermi\_level(rib)} estimates it from charge neutrality:
+\begin{enumerate}[nosep]
+  \item \code{bulk\_site\_occupations()} computes the Mulliken occupation $q_s$ of every site
+        in the neutral crystal, $q_i=\sum_{n\mathbf{k}} f_{n\mathbf{k}}\,\mathrm{Re}\,[c_{in}^*(S c_n)_i]$,
+        on a $24\times24$ mesh. If a gap lies within 0.1\,eV of the file's $E_F$ (VASP
+        usually puts $E_F$ at the valence-band top), the bands below the gap are full and the
+        count is an integer.
+  \item Every site of the ribbon cell gets the charge of its site in the crystal, which also
+        works for edges that are not stoichiometric, and $\mu$ solves
+        $N_k^{-1}\sum_{nk} f(E_{nk}-\mu) = \sum_\text{sites} q_s$ (Fermi--Dirac, default
+        $k_BT$ at 300\,K).
+  \item If the ribbon is insulating (the same number of states below $\mu$ at every $k$),
+        the count does not fix $\mu$, and the function returns midgap.
+\end{enumerate}
+It is fast: $H(k)$ and $S(k)$ are built in batches from their Fourier components, only
+eigenvalues are computed (generalized problem through a Cholesky factorization), half of the
+zone is used when $E(k)=E(-k)$, and the $k$ mesh is doubled from 64 points until $\mu$ changes
+by less than 1\,meV. For the 20\,\AA{} MoS$_2$ ribbons it takes 0.3--0.6\,s (the bulk
+occupations, about 5\,s, are cached) and agrees with a direct count on 4000 $k$-points to
+0.1\,meV.
+\begin{lstlisting}[language=Python]
+from kwant_model import make_ribbon, ribbon_fermi_level
+rib = make_ribbon("zigzag", width=20.0)
+mu, info = ribbon_fermi_level(rib, info=True)   # same energy scale as the script
+info["shift"], info["insulator"], info["gap"]   # shift from the bulk E_F (eV)
+\end{lstlisting}
+The example \code{main()} draws this level on the ribbon bands (blue dash-dot line) and prints
+the shift. For the 20\,\AA{} MoS$_2$ ribbons it is $-0.11$\,eV (zigzag) and $+0.18$\,eV
+(armchair): in both cases $E_F$ is pinned in the edge bands. To use it as the zero-bias
+chemical potential of the Landauer current: \code{run\_iv} and \code{--iv} do this by default
+(\code{fermi\_ref="ribbon"}, \code{--fermi ribbon}); with \code{landauer\_current}, pass \code{mu0=mu}.
+The estimate is rigid-band: there is no self-consistent charge redistribution and no edge
+reconstruction or passivation.
 
 \subsection{Ribbon geometry}
 The ribbon is the strip $0 \le (\mathbf{r}-\mathbf{r}_0)\cdot\hat{\mathbf{n}} < W$, where
@@ -972,6 +1021,14 @@ run takes about 13\,min on 12 cores.
   \item \textbf{Non-orthogonal bases:} adapt \code{kwant.operator} densities and
         currents to the metric $S$; validate the remaining interfaces (SIESTA, DFTB+) with
         reference band structures.
+  \item \textbf{Pending: results with the ribbon Fermi level.} The figures, tables and $I$--$V$
+        curves shown in the repository (README, this manual, the documentation site,
+        \code{tests/results/}) were computed with the bulk Fermi level as $E=0$ and as the
+        zero-bias chemical potential (since version 0.4.0 \code{--iv} uses the ribbon level by
+        default). They must be recomputed with the Fermi level of the neutral ribbon
+        (Section~\ref{sec:ribbon-ef}); for the 20\,\AA{} MoS$_2$ ribbons it is shifted by
+        $-0.11$\,eV (zigzag) and $+0.18$\,eV (armchair). Statements that depend on it
+        (channels at $E_F$, $dI/dV(0)$) must be revised.
   \item \textbf{Pending tests: inputs and band structures.}
         \begin{itemize}[nosep]
           \item Wannier90 SP: no data set yet (two \code{.wout} files, up and down);

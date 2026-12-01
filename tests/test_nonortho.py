@@ -87,3 +87,34 @@ def test_structure_readers_and_orbital_map(tmp_path):
         orbital_atoms_from_structure(st, 17, False, None)       # 2 espécies sem --norb
     with pytest.raises(ValueError):
         orbital_atoms_from_structure(st, 17, False, "Mo=9,S=3")  # soma errada
+
+
+@needs_data
+def test_nonortho_ribbon_fermi_level(tmp_path):
+    """Base não ortogonal: Mulliken com S soma 9 estados/célula; o mu da fita bate com a
+    contagem direta das bandas do problema generalizado (ou fica no gap, se isolante)."""
+    pytest.importorskip("kwant")
+    ham = read_wtb_ham(f"{D}/huckel-NP.dat")
+    model = from_wtb_ham(ham, read_basis(f"{D}/basis_set-NP"), cutoff=1e-3, s_cutoff=1e-4)
+    path = tmp_path / "km_ef.py"
+    path.write_text(generate_script(model, ["test"]))
+    spec = importlib.util.spec_from_file_location("km_ef", path)
+    km = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(km)
+    q, bi = km.bulk_site_occupations(mesh=12)
+    assert bi["insulator"] and abs(bi["electrons_per_cell"] - 9) < 1e-8
+    for kind in ("zigzag", "armchair"):
+        rib = km.make_ribbon(kind, 12.0)
+        mu, inf = km.ribbon_fermi_level(rib, bulk_mesh=12, info=True)
+        ks, E = km.ribbon_bands(rib, 1001)
+        E = E[:-1]
+        if inf["insulator"]:
+            nb = int(round(inf["electrons"]))
+            assert E[:, nb - 1].max() < mu < E[:, nb].min()
+            continue
+        f = lambda m: km.fermi(E, m, inf["kT"]).sum() / len(E) - inf["electrons"]
+        lo, hi = E.min() - 1, E.max() + 1
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
+        assert abs(mu - mid) < 3e-3

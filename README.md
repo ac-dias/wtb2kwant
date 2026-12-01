@@ -67,7 +67,7 @@ so you can copy it, share it and modify it freely.
     so they are not folded;
   - leads automatically use the smallest supercell that Kwant can finalize.
 - The generated script provides `make_ribbon`, `ribbon_bands`, `make_two_terminal`,
-  `conductance` (parallel), `channel_count`, `bulk_hk` and more, plus a ready-to-run
+  `conductance` (parallel), `channel_count`, `ribbon_fermi_level` (Fermi level of the neutral ribbon), `bulk_hk` and more, plus a ready-to-run
   example: zigzag and armchair ribbon bands with the Kwant transmission.
 
 ## Installation
@@ -133,11 +133,13 @@ less accurate.
 cheaper Hamiltonian, with hoppings below 10⁻³ eV dropped by default; change this with
 `--hop-cutoff`. It then computes the Landauer current
 
-I(V) = g_s (e/h) ∫ T(E) [f(E − E_F − V/2) − f(E − E_F + V/2)] dE
+I(V) = g_s (e/h) ∫ T(E) [f(E − μ₀ − V/2) − f(E − μ₀ + V/2)] dE
 
 in the rigid-band approximation (T(E) computed at zero bias, symmetric bias, 300 K by
 default). The default bias range is 0 to 3 V; choose another one with `--vrange VMIN VMAX`
-(negative biases allowed). The outputs are `iv_ribbons.png`, `iv_ribbons_T.dat` and
+(negative biases allowed). The zero-bias chemical potential μ₀ is the Fermi level of each
+neutral ribbon (`ribbon_fermi_level`, charge neutrality); `--fermi bulk` uses the Fermi level
+of the 2D crystal instead. The outputs are `iv_ribbons.png`, `iv_ribbons_T.dat` and
 `iv_ribbons_IV.dat`.
 
 ![MoS2 I-V](manual/figures/iv_ribbons.png)
@@ -296,6 +298,15 @@ API of the generated script, and the validation.
 - The scissors operator is recorded in the generated script but not applied.
 - Non-orthogonal bases: Kwant operators (local DOS, currents) are not yet adapted to S.
 - Planned: nanotubes; 3D bulk crystals and slabs.
+
+### Pending: results with the ribbon Fermi level
+
+The figures, tables and I-V curves shown in this repository (README, manual, documentation
+site, `tests/results/`) were computed with the **bulk** Fermi level as E = 0 and as the
+chemical potential at zero bias (since v0.4.0, `--iv` uses the ribbon level by default). They must be recomputed with the Fermi level of the neutral ribbon
+(`ribbon_fermi_level`), which for the 20 Å MoS₂ ribbons is shifted by −0.11 eV (zigzag) and
++0.18 eV (armchair). Statements that depend on it, such as the number of channels at E_F and
+dI/dV(0), must be revised.
 
 ### Pending tests
 
