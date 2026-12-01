@@ -2,9 +2,16 @@
   <img src="docs/wtb2kwant_logo.png" alt="wtb2kwant logo" width="260">
 </p>
 
+<p align="center">
+  <a href="https://ac-dias.github.io/wtb2kwant/"><img src="https://img.shields.io/badge/docs-ac--dias.github.io%2Fwtb2kwant-3f51b5" alt="Documentation"></a>
+  <a href="manual/wtb2kwant_manual.pdf"><img src="https://img.shields.io/badge/manual-PDF-blue" alt="PDF manual"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
 # wtb2kwant
 
-**Documentation:** <https://ac-dias.github.io/wtb2kwant/>
+> 📖 **Documentation site:** <https://ac-dias.github.io/wtb2kwant/> — installation, quick start,
+> input formats, command-line reference, the API of the generated script, theory and validation.
 
 **wtb2kwant** converts tight-binding Hamiltonians in the
 [WanTiBEXOS](https://github.com/ac-dias/wantibexos) format into a
