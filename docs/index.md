@@ -1,8 +1,3 @@
----
-hide:
-  - navigation
----
-
 <p align="center"><img src="wtb2kwant_logo.png" alt="wtb2kwant logo" width="300"></p>
 
 # wtb2kwant

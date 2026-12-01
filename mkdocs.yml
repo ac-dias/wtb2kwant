@@ -22,7 +22,6 @@ theme:
       accent: teal
       toggle: {icon: material/weather-sunny, name: Light mode}
   features:
-    - navigation.tabs
     - navigation.sections
     - navigation.top
     - navigation.footer
