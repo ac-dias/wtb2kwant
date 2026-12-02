@@ -185,24 +185,29 @@ w("")
 w("## 5. Transporte (fita perfeita, W = 20 Å, região de espalhamento de 30 Å)")
 w("")
 w("Numa fita perfeita a transmissão deve ser inteira e igual ao número de bandas que "
-  "cruzam a energia com velocidade positiva.")
+  "cruzam a energia com velocidade positiva. As energias são relativas ao nível de Fermi "
+  "de cada fita neutra (E_F^fita, `ribbon_fermi_level`); a coluna ΔE_F = E_F^fita − E_F^bulk.")
 w("")
 energies = [-0.5, 0.0, 0.2, 1.0]
-w("| tipo | " + " | ".join(f"T(E−E_F = {e:+.1f} eV)" for e in energies) + " | tempo |")
-w("|---|" + "---|" * (len(energies) + 1))
+w("| tipo | ΔE_F (eV) | " + " | ".join(f"T(E−E_F^fita = {e:+.1f} eV)" for e in energies) + " | tempo |")
+w("|---|---|" + "---|" * (len(energies) + 1))
 for kind in ["zigzag", "armchair"]:
     t0 = time.time()
+    rib = km.make_ribbon(kind, 20.0)
+    mu, fl = km.ribbon_fermi_level(rib, info=True)
+    eabs = [mu + e for e in energies]
     syst = km.make_two_terminal(kind, width=20.0, length=30.0).finalized()
-    T = km.conductance(syst, energies)
-    hk = km.ribbon_hk(km.make_ribbon(kind, 20.0))
+    T = km.conductance(syst, eabs)
+    hk = km.ribbon_hk(rib)
     # contagem de canais a partir das bandas: nº de cruzamentos com dE/dk > 0
     ks = np.linspace(-np.pi, np.pi, 2001)
     Eb = np.array([np.linalg.eigvalsh(hk(k)) for k in ks])
     nch = []
-    for e in energies:
+    for e in eabs:
         s = np.sign(Eb - e)
         nch.append(int(np.sum((s[:-1] < 0) & (s[1:] > 0))))
-    w(f"| {kind} | " + " | ".join(f"{t:.3f} (bandas: {n})" for t, n in zip(T, nch))
+    w(f"| {kind} | {fl['shift']:+.3f}" + (f" (isolante, gap {fl['gap']:.3f} eV)" if fl["insulator"] else "")
+      + " | " + " | ".join(f"{t:.3f} (bandas: {n})" for t, n in zip(T, nch))
       + f" | {time.time() - t0:.0f} s |")
 w("")
 
@@ -210,8 +215,9 @@ w("")
 if not (cli.quick or cli.skip_iv):
     w("## 6. Curvas I-V (Landauer, banda rígida, hamiltoniano com cutoff 1e-3 eV)")
     w("")
-    w("I(V) = 2 (e/h) ∫ T(E) [f(E − E_F − V/2) − f(E − E_F + V/2)] dE, T = 300 K, "
-      "T(E) com passo de 0,01 eV, calculado a bias zero.")
+    w("I(V) = 2 (e/h) ∫ T(E) [f(E − μ0 − V/2) − f(E − μ0 + V/2)] dE, T = 300 K, "
+      "T(E) com passo de 0,01 eV, calculado a bias zero. μ0 = nível de Fermi de cada fita "
+      "neutra (`run_iv(..., fermi_ref=\"ribbon\")`, com o cutoff de 1e-3 eV).")
     w("")
     Ech = np.linspace(-2, 2, 4001)
     Ian = km.landauer_current(Ech, np.ones_like(Ech), [1.0, 2.0])
@@ -223,6 +229,13 @@ if not (cli.quick or cli.skip_iv):
                                       output=os.path.join(OUT, "iv_ribbons.png"))
     km.HOP_CUTOFF = 0.0
     w(f"- Tempo total: {time.time() - t0:.0f} s")
+    kT = 300.0 * 8.617333e-5
+    mf = 1.0 / (4 * kT * np.cosh(energies / (2 * kT)) ** 2)     # -f'(E - mu0)
+    for kind in ("zigzag", "armchair"):
+        g0 = np.trapezoid(res[kind][0] * mf, energies)
+        w(f"- {kind}: μ0 − E_F^bulk = {res['mu0'][kind]:+.3f} eV; T(μ0) = "
+          f"{np.interp(0.0, energies, res[kind][0]):.0f}; dI/dV(0) = (2e²/h) ∫T(−f′)dE = "
+          f"{g0:.3f} × 2e²/h a 300 K")
     w("")
     sel = [0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
     w("| V (V) | " + " | ".join(f"{v:g}" for v in sel) + " |")

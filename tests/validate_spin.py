@@ -484,6 +484,9 @@ if not cli.skip_iv:
     energies, biases, res = ksoc.run_iv((WS, WS), vmax=3.0, nv=31, de=0.02, length=20.0,
                                         output=os.path.join(OUT, "iv_soc.png"))
     w(f"T(E) com passo de 0,02 eV, 300 K; tempo {time.time() - t0:.0f} s.")
+    w("Potencial químico em V = 0: nível de Fermi de cada fita neutra (padrão de `run_iv`): "
+      + ", ".join(f"{k} {res['mu0'][k]:+.3f} eV" for k in ("zigzag", "armchair"))
+      + " em relação ao E_F do bulk.")
     w("")
     sel = [1.0, 2.0, 3.0]
     w("| fita | V (V) | I total (µA) | I↑↑ | I↓↓ | I↑↓ | I↓↑ | I total − ΣI_σ'σ |")

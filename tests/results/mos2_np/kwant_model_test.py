@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # COMO RODAR:  conda activate kwant  &&  python kwant_model.py   (opções: python kwant_model.py --help)
 """
-Modelo Kwant gerado por wtb2kwant 0.3.0 em 2026-11-24 16:51.
+Modelo Kwant gerado por wtb2kwant 0.4.0 em 2026-12-02 12:24.
 
 Entrada:
     tests/data/mos2_np/tb_hr.dat
@@ -2793,12 +2793,23 @@ def make_ribbon(kind="zigzag", width=20.0, supercell=1):
     return rib
 
 
-def make_two_terminal(kind="zigzag", width=20.0, length=30.0, supercell=None):
+def _spin_conservation_law():
+    """Lei de conservação S_z dos leads: diag(+1 up, -1 dn) por site (rótulos up:/dn:)."""
+    spins = orbital_spins()
+    mats = {name: np.diag(v.astype(float)) for name, v in spins.items()}
+    return lambda site: mats[site.family.name]
+
+
+def make_two_terminal(kind="zigzag", width=20.0, length=30.0, supercell=None, spin_conservation=False):
     """Região de espalhamento finita (comprimento em Å) + dois leads de fita.
 
     Os leads usam supercélula de N períodos (N = min_supercell(kind, width) por
     padrão). A região de espalhamento precisa ser pelo menos tão longa quanto a
     célula do lead; se `length` for menor, ela é aumentada automaticamente.
+
+    spin_conservation=True (só SP): os leads ganham a lei de conservação S_z do
+    Kwant, que separa os modos por spin; spin_transmission(..., "conservation")
+    usa então smatrix(...).transmission((1, s'), (0, s)) diretamente.
     """
     lat = make_lattice()
     period = ribbon_period(kind)
@@ -2818,7 +2829,11 @@ def make_two_terminal(kind="zigzag", width=20.0, length=30.0, supercell=None):
     bulk = make_bulk(lat)
     syst = kwant.Builder()
     syst.fill(bulk, shape, starts)
-    lead = kwant.Builder(kwant.TranslationalSymmetry(-lat.vec(tuple(N * p for p in period))))
+    if spin_conservation and not (SYSTYPE == "SP" and has_spin_labels()):
+        raise ValueError("spin_conservation só vale para modelos SP (spin conservado, rótulos up:/dn:)")
+    claw = _spin_conservation_law() if spin_conservation else None
+    lead = kwant.Builder(kwant.TranslationalSymmetry(-lat.vec(tuple(N * p for p in period))),
+                         conservation_law=claw)
     lead.fill(bulk, shape_w, starts)
     syst.attach_lead(lead)
     syst.attach_lead(lead.reversed())
@@ -2882,26 +2897,102 @@ def _interface_spins(fsyst, lead, spins):
                            for i in fsyst.lead_interfaces[lead]])
 
 
-def spin_transmission(fsyst, e, projection="sym", spins=None):
-    """[T, T_uu, T_ud, T_du, T_dd] na energia e (lead 0 -> 1), via NEGF:
+def _lead_cell_overlap(lead, e):
+    """S da célula do lead (identidade na base ortogonal). Na base não ortogonal a
+    célula guarda H' = H - E (S - 1): S = 1 + H'(0) - H'(1)."""
+    h0 = lead.cell_hamiltonian(params=_params(0.0))
+    if not NONORTHOGONAL:
+        return np.eye(len(h0))
+    return np.eye(len(h0)) + (h0 - lead.cell_hamiltonian(params=_params(1.0)))
 
-        T_s's = Tr[ Gamma_1^(s') G_10 Gamma_0^(s) G_10^+ ]
 
-    G_10 = função de Green entre as interfaces, Gamma = i (Sigma - Sigma^+).
-    projection = "sym" (padrão): Gamma^(s) = (P_s Gamma + Gamma P_s) / 2, análogo
-        da corrente de spin simetrizada {S_z, J}/2: a soma das quatro
-        componentes é exatamente T; com SOC forte o spin-flip pode sair
-        levemente negativo.
-    projection = "block": Gamma^(s) = P_s Gamma P_s (componentes >= 0). Os
-        blocos up-dn de Gamma ficam de fora, então com SOC a soma pode diferir
-        muito de T (veja "mix" em spin_conductance) perto de cruzamentos de
-        bandas com spins misturados.
-    Se os leads conservam S_z (SP, ou SOC sem termos S_x, S_y) as duas são
-    idênticas e exatas.
+def _mode_spin_weights(phi, sp_up, Sh):
+    """Matriz W^up (nmodos x nmodos) dos modos propagantes de um lead, medida na
+    célula do lead vizinha à região de espalhamento:
+
+        W^up = M^-1/2 A^+ P_up A M^-1/2,   A = S^1/2 phi,   M = A^+ A.
+
+    É positiva e W^up + W^dn = 1. A matriz é coerente entre todos os modos:
+    os termos fora da diagonal dão conta das superposições (um spin puro
+    injetado é em geral uma combinação de modos com k diferentes, cujo spin só
+    precessa numa escala 2 pi / Delta k ao longo do lead).
+    """
+    A = Sh @ phi
+    M = A.conj().T @ A
+    ev, U = np.linalg.eigh(M)
+    Mi = (U / np.sqrt(ev)) @ U.conj().T
+    return Mi @ (A.conj().T @ (A * sp_up[:, None])) @ Mi
+
+
+def spin_transmission(fsyst, e, projection="modes", spins=None):
+    """[T, T_uu, T_ud, T_du, T_dd] na energia e (lead 0 -> 1).
+
+    projection = "modes" (padrão): spin dos modos propagantes dos leads,
+
+        T_s's = Tr[ t^+ W_1^(s') t W_0^(s) ],
+
+    t = bloco 1 <- 0 da matriz S (kwant.smatrix) e W^(s) = projeção de spin no
+    espaço dos modos propagantes, medida na célula de cada lead vizinha à região
+    de espalhamento (veja _mode_spin_weights): W_0 nos modos que entram pelo
+    lead 0, W_1 nos que saem pelo lead 1. As componentes são >= 0 e somam
+    exatamente T. Usa só os modos propagantes (sem o acoplamento lead-região),
+    então o spin coletado em cada canal acompanha spin_channel_count. Se os
+    modos têm spin puro (SP, ou SOC só com S_z) é exato.
+
+    projection = "sym" ou "block": NEGF com Gamma projetado nos orbitais da
+    interface, T_s's = Tr[Gamma_1^(s') G_10 Gamma_0^(s) G_10^+], com
+    Gamma^(s) = {P_s, Gamma}/2 ("sym", soma = T) ou P_s Gamma P_s ("block",
+    componentes >= 0, soma != T). Com SOC o Gamma da interface inclui o
+    acoplamento lead-região, que mistura os spins: perto de cruzamentos de
+    bandas as componentes ficam instáveis (até negativas com "sym", soma > 2T
+    com "block"). Mantidas para comparação.
+
+    projection = "conservation" (só SP; leads de make_two_terminal(...,
+    spin_conservation=True)): conferência independente pela rota do próprio
+    Kwant. A lei de conservação S_z separa os modos dos leads por spin e
+    T_s's = smatrix.transmission((1, s'), (0, s)), sem projeção nenhuma do
+    wtb2kwant (blocos em ordem crescente do autovalor: 0 = dn, 1 = up). Com
+    spin conservado deve coincidir com "modes".
+
     O spin de cada orbital vem dos rótulos up:/dn: (orbital_spins()); a base
-    não ortogonal não atrapalha porque S é diagonal em spin.
+    não ortogonal entra pelo S^1/2 da célula do lead ("modes") e não atrapalha
+    as projeções de orbitais porque S é diagonal em spin.
     """
     spins = orbital_spins() if spins is None else spins
+    if projection == "conservation":
+        sm = kwant.smatrix(fsyst, e, params=_params(e))
+        if any(len(li.block_nmodes) != 2 for li in sm.lead_info):   # sem lei de conservação: 1 bloco
+            raise ValueError('projection "conservation": os leads não têm lei de conservação; '
+                             "use make_two_terminal(..., spin_conservation=True)")
+        blk = {1: 1, -1: 0}                          # spin -> bloco (autovalores crescentes)
+        out = [sm.transmission(1, 0)]
+        for so, si in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            out.append(sm.transmission((1, blk[so]), (0, blk[si])))
+        return out
+    if projection == "modes":
+        sm = kwant.smatrix(fsyst, e, params=_params(e))
+        t = sm.submatrix(1, 0)
+        out = [sm.transmission(1, 0)]
+        if t.size == 0:
+            return out + [0.0] * 4
+        W = []
+        for lead, half in ((0, 0), (1, 1)):         # 0: modos que entram; 1: que saem
+            li = sm.lead_info[lead]
+            n = len(li.momenta) // 2
+            cols = np.arange(n) + half * n
+            ld = fsyst.leads[lead]
+            sp = np.concatenate([spins[ld.sites[i].family.name] for i in range(ld.cell_size)])
+            ev, U = np.linalg.eigh(_lead_cell_overlap(ld, e))
+            Sh = (U * np.sqrt(np.clip(ev, 0, None))) @ U.conj().T
+            W.append(_mode_spin_weights(li.wave_functions[:, cols], (sp > 0).astype(float), Sh))
+        W0u, W1u = W
+        W0d, W1d = np.eye(len(W0u)) - W0u, np.eye(len(W1u)) - W1u
+        td = t.conj().T
+        for A in (W1u, W1d):
+            for B in (W0u, W0d):
+                out.append(np.trace(td @ A @ t @ B).real)
+        return out
+
     gf = kwant.greens_function(fsyst, e, out_leads=[1], in_leads=[0], params=_params(e))
     G = gf.submatrix(1, 0)
     gam = [1j * (gf.lead_info[i] - gf.lead_info[i].conj().T) for i in (0, 1)]
@@ -2922,7 +3013,7 @@ def spin_transmission(fsyst, e, projection="sym", spins=None):
     return out
 
 
-def spin_conductance(syst, energies, nproc=None, projection="sym"):
+def spin_conductance(syst, energies, nproc=None, projection="modes"):
     """Transmissão resolvida em spin (SP/SOC), em paralelo como conductance().
 
     Retorna dict com arrays: "total" (= conductance), "uu", "ud", "du", "dd"
@@ -3059,15 +3150,9 @@ def spin_channel_count(rib, energies, nk=4001):
     return out
 
 
-def ribbon_hsk(rib):
-    """Retorna (H(k), S(k)) da fita a partir de um builder com simetria 1D.
-
-    Monta H(k) = sum_n h_n e^{ikn} (e S(k)) diretamente dos termos do builder,
-    então funciona mesmo com hoppings que ligam células distantes (que o Kwant
-    não finaliza). k em radianos por período do builder. Na base não ortogonal
-    os termos são H' = H - E D(E): H = H'(0) e D = H'(0) - H'(1), com
-    D = S - 1 no on-site e D = S nos hoppings.
-    """
+def _ribbon_terms(rib):
+    """Termos (i, j, dn, H, S, conjugar) do builder da fita com simetria 1D
+    (veja ribbon_hsk). Retorna (nº de orbitais da célula, termos)."""
     sym = rib.symmetry
     sites = _ribbon_sites(rib)
     off, n0 = {}, 0
@@ -3092,6 +3177,19 @@ def ribbon_hsk(rib):
         a0, b0 = sym.to_fd(a), sym.to_fd(b)
         h, d = ev(rib[a, b], a, b)
         terms.append((off[a0], off[b0], nb - na, h, d, True))
+    return n0, terms
+
+
+def ribbon_hsk(rib):
+    """Retorna (H(k), S(k)) da fita a partir de um builder com simetria 1D.
+
+    Monta H(k) = sum_n h_n e^{ikn} (e S(k)) diretamente dos termos do builder,
+    então funciona mesmo com hoppings que ligam células distantes (que o Kwant
+    não finaliza). k em radianos por período do builder. Na base não ortogonal
+    os termos são H' = H - E D(E): H = H'(0) e D = H'(0) - H'(1), com
+    D = S - 1 no on-site e D = S nos hoppings.
+    """
+    n0, terms = _ribbon_terms(rib)
 
     def build(k, which):
         M = np.zeros((n0, n0), dtype=complex)
@@ -3120,6 +3218,157 @@ def ribbon_bands(rib, nk=201):
         return ks, np.array([np.linalg.eigvalsh(hk(k)) for k in ks])
     from scipy.linalg import eigh
     return ks, np.array([eigh(hk(k), sk(k), eigvals_only=True) for k in ks])
+
+
+def _ribbon_fourier(rib):
+    """Componentes de Fourier da fita: H(k) = sum_m Hd[m] e^{i k dns[m]} (idem S),
+    como arrays densos, para montar H(k) de muitos k de uma vez."""
+    n0, terms = _ribbon_terms(rib)
+    dns = sorted({t[2] for t in terms} | {-t[2] for t in terms if t[5]})
+    idx = {d: m for m, d in enumerate(dns)}
+    Hd = np.zeros((len(dns), n0, n0), dtype=complex)
+    Sd = np.zeros_like(Hd)
+    for i, j, dn, h, sv, hc in terms:
+        a, b = h.shape
+        Hd[idx[dn], i:i + a, j:j + b] += h
+        Sd[idx[dn], i:i + a, j:j + b] += sv
+        if hc:
+            Hd[idx[-dn], j:j + b, i:i + a] += h.conj().T
+            Sd[idx[-dn], j:j + b, i:i + a] += sv.conj().T
+    return np.array(dns, dtype=float), Hd, Sd
+
+
+def _ribbon_eigvals(fourier, ks, chunk=64):
+    """Autovalores da fita em vários k, em lotes (problema generalizado por Cholesky)."""
+    dns, Hd, Sd = fourier
+    out = []
+    for c in range(0, len(ks), chunk):
+        ph = np.exp(1j * np.outer(ks[c:c + chunk], dns))
+        H = np.tensordot(ph, Hd, axes=(1, 0))
+        if NONORTHOGONAL:
+            Li = np.linalg.inv(np.linalg.cholesky(np.tensordot(ph, Sd, axes=(1, 0))))
+            H = Li @ H @ np.conj(np.swapaxes(Li, -1, -2))
+        out.append(np.linalg.eigvalsh(H))
+    return np.concatenate(out)
+
+
+_BULK_OCC_CACHE = {}
+
+
+def bulk_site_occupations(mesh=24, kT=0.025852, gap_tol=0.1):
+    """Ocupação de Mulliken de cada site no cristal 2D neutro.
+
+    Retorna (q, info): q[s] = nº de estados ocupados no site SITES[s] por célula
+    (na base do modelo: sem fator 2 de spin no NP; SP/SOC contam cada spin-orbital).
+    Com S: q_i = sum_nk f_nk Re[c_ink^* (S c_nk)_i], e sum q = elétrons por célula.
+    Se houver um gap a até gap_tol eV do E_F do arquivo (o VASP costuma pôr o E_F no
+    topo da valência), o cristal é tratado como isolante: bandas abaixo do gap
+    cheias, as de cima vazias (contagem inteira). Senão, Fermi-Dirac em E_F com kT.
+    Malha k uniforme mesh x mesh com Gamma (mesh múltiplo de 3 contém K e K').
+    """
+    key = (mesh, kT, gap_tol, HOP_CUTOFF, OVL_CUTOFF)
+    if key in _BULK_OCC_CACHE:
+        return _BULK_OCC_CACHE[key]
+    from scipy.linalg import eigh
+    ef = 0.0 if SHIFT_TO_FERMI else EFERMI
+    g = np.arange(mesh) / mesh
+    Es, Ws = [], []
+    for k1 in g:
+        for k2 in g:
+            H, S = bulk_hk((k1, k2)), bulk_sk((k1, k2))
+            E, C = eigh(H, S) if NONORTHOGONAL else np.linalg.eigh(H)
+            Es.append(E)
+            Ws.append(np.real(np.conj(C) * (S @ C)))      # (orbital, banda)
+    Es, Ws = np.array(Es), np.array(Ws)
+    best = None
+    for n in range(Es.shape[1] - 1):
+        top, bot = Es[:, n].max(), Es[:, n + 1].min()
+        if bot - top > 1e-3 and top - gap_tol <= ef <= bot + gap_tol:
+            d = max(0.0, top - ef, ef - bot)
+            if best is None or d < best[0]:
+                best = (d, n, top, bot)
+    if best is not None:
+        _, n, top, bot = best
+        f = np.zeros_like(Es)
+        f[:, :n + 1] = 1.0
+        info = dict(insulator=True, gap=bot - top, vbm=top, cbm=bot)
+    else:
+        f = fermi(Es, ef, kT)
+        info = dict(insulator=False, gap=0.0)
+    q_orb = np.einsum("kb,kob->o", f, Ws) / len(Es)
+    q, i0 = [], 0
+    for s in SITES:
+        no = len(s["orbitals"])
+        q.append(q_orb[i0:i0 + no].sum())
+        i0 += no
+    q = np.array(q)
+    info["electrons_per_cell"] = q.sum()
+    _BULK_OCC_CACHE[key] = (q, info)
+    return q, info
+
+
+def ribbon_fermi_level(rib, kT=0.025852, nk=None, tol=1e-3, bulk_mesh=24, info=False):
+    """Nível de Fermi da fita pela neutralidade de carga (mesma escala de energia do script).
+
+    Cada site da célula da fita recebe a ocupação de Mulliken do seu site no cristal
+    neutro (bulk_site_occupations), o que vale também para bordas fora da
+    estequiometria. mu é a solução de (1/N_k) sum_nk f(E_nk - mu) = sum_sites q.
+    Diferença para o E_F do bulk = deslocamento devido às bordas.
+
+    Eficiência: H(k) e S(k) montados em lote das componentes de Fourier, só
+    autovalores, meia zona quando E(k) = E(-k) (reversão temporal, Kramers), e
+    malha k dobrada a partir de 64 pontos até mu variar menos que tol (eV);
+    nk fixa a malha. Se a fita for isolante (mesmo nº de estados abaixo de mu em
+    todo k), devolve o meio do gap, pois aí mu não é determinado pela contagem.
+
+    Aproximações: banda rígida, sem redistribuição autoconsistente de carga nem
+    reconstrução/passivação das bordas.
+    Retorna mu ou, com info=True, (mu, dict).
+    """
+    from scipy.optimize import brentq
+    q, binfo = bulk_site_occupations(bulk_mesh, kT)
+    qmap = {s["name"]: x for s, x in zip(SITES, q)}
+    target = float(sum(qmap[s.family.name] for s in rib.sites()))
+    four = _ribbon_fourier(rib)
+    kt = max(kT, 1e-4)
+    probe = _ribbon_eigvals(four, np.array([0.7, -0.7]))
+    half = np.allclose(probe[0], probe[1], atol=1e-9)
+
+    def solve(n):
+        if half:
+            ks = (np.arange(n) + 0.5) * np.pi / n
+        else:
+            ks = -np.pi + (np.arange(n) + 0.5) * 2 * np.pi / n
+        E = _ribbon_eigvals(four, ks)
+        count = lambda mu: fermi(E, mu, kt).sum() / len(ks) - target
+        mu = brentq(count, E.min() - 1.0, E.max() + 1.0, xtol=1e-7)
+        nbelow = (E < mu).sum(axis=1)
+        gap = 0.0
+        if nbelow.min() == nbelow.max() and 0 < nbelow[0] < E.shape[1]:
+            m = nbelow[0]
+            top, bot = E[:, m - 1].max(), E[:, m].min()
+            if abs(m - target) < 1e-6 and bot > top:
+                mu, gap = 0.5 * (top + bot), bot - top
+        return mu, gap
+
+    if nk is not None:
+        mu, gap = solve(nk)
+        n = nk
+    else:
+        n = 64
+        mu, gap = solve(n)
+        while n < 8192:
+            n *= 2
+            mu2, gap = solve(n)
+            conv = abs(mu2 - mu) < tol
+            mu = mu2
+            if conv:
+                break
+    if not info:
+        return mu
+    eref = 0.0 if SHIFT_TO_FERMI else EFERMI
+    return mu, dict(shift=mu - eref, electrons=target, nk=n * (2 if half else 1),
+                    half_zone=half, gap=gap, insulator=gap > 0, kT=kT, bulk=binfo)
 
 
 def ribbon_info(rib):
@@ -3224,7 +3473,8 @@ def _spin_columns(res, kinds, field):
 
 
 def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
-           nproc=None, output="iv_ribbons.png", vmin=0.0, spin=None, projection="sym"):
+           nproc=None, output="iv_ribbons.png", vmin=0.0, spin=None, projection="modes",
+           fermi_ref="ribbon"):
     """T(E) numa malha fina + curva I-V (bias de vmin a vmax, em V) para as fitas
     zigzag e armchair. Bias negativo é permitido (a corrente troca de sinal).
 
@@ -3236,6 +3486,10 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
     Cada componente usa degenerescência de spin 1: I_s's = (e/h) ∫ T_s's (f_L - f_R).
     Retorna (energies, biases, res), res[fita] = (T, I, spin), com spin = None ou
     dict(T=spin_conductance(...), I={componente: I(V)}, N=spin_channel_count(...)).
+    fermi_ref: potencial químico em V = 0. "ribbon" (padrão): nível de Fermi da fita
+    neutra (ribbon_fermi_level, com o HOP_CUTOFF em uso), um por fita; "bulk": o E_F
+    do cristal 2D. energies volta RELATIVA a esse nível (a mesma malha para as duas
+    fitas); res["mu0"][fita] = nível usado, na escala de energia do script.
     """
     import time
     import matplotlib
@@ -3244,26 +3498,37 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
 
     spin = has_spin_labels() if spin is None else spin
     kT = 8.617333e-5 * temperature
-    mu0 = 0.0 if SHIFT_TO_FERMI else EFERMI
+    if fermi_ref not in ("ribbon", "bulk"):
+        raise ValueError(f"fermi_ref deve ser 'ribbon' ou 'bulk', não {fermi_ref!r}")
+    ebulk = 0.0 if SHIFT_TO_FERMI else EFERMI
     if vmax <= vmin:
         raise ValueError(f"intervalo de bias inválido: vmin = {vmin} >= vmax = {vmax}")
     emax = max(abs(vmin), abs(vmax)) / 2 + 10 * kT + de
-    energies = mu0 + np.arange(-emax, emax + de / 2, de)
+    erel = np.arange(-emax, emax + de / 2, de)
     biases = np.linspace(vmin, vmax, nv)
-    res = {}
+    res = {"mu0": {}}
     kinds = ("zigzag", "armchair")
     for kind, width in zip(kinds, widths):
         t0 = time.time()
-        syst = make_two_terminal(kind, width, length).finalized()
+        if fermi_ref == "ribbon":
+            mu0, fl = ribbon_fermi_level(make_ribbon(kind, width), kT=kT, info=True)
+            print(f"{kind}: nível de Fermi da fita neutra = E_F(bulk) {fl['shift']:+.4f} eV"
+                  + (f" (isolante, meio do gap de {fl['gap']:.3f} eV)" if fl["insulator"] else ""))
+        else:
+            mu0 = ebulk
+        res["mu0"][kind] = float(mu0)
+        energies = mu0 + erel
+        syst = make_two_terminal(kind, width, length,
+                                 spin_conservation=bool(spin) and projection == "conservation").finalized()
         if spin:
             Ts = spin_conductance(syst, energies, nproc, projection)
             T = Ts["total"]
         else:
             T = conductance(syst, energies, nproc)
-        I = landauer_current(energies, T, biases, kT)
+        I = landauer_current(energies, T, biases, kT, mu0=mu0)
         sres = None
         if spin:
-            sres = dict(T=Ts, I={k: landauer_current(energies, Ts[k], biases, kT, 1)
+            sres = dict(T=Ts, I={k: landauer_current(energies, Ts[k], biases, kT, 1, mu0=mu0)
                                  for k in SPIN_KEYS + ("mix",)},
                         N=spin_channel_count(make_ribbon(kind, width), energies))
             print(f"{kind}: max |T - soma das componentes de spin| = "
@@ -3273,13 +3538,13 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.6))
     for kind, c, width in zip(kinds, ("C0", "C3"), widths):
-        a1.plot(energies - mu0, res[kind][0], color=c, lw=1, label=f"{kind}, W = {width:g} Å")
+        a1.plot(erel, res[kind][0], color=c, lw=1, label=f"{kind}, W = {width:g} Å")
         a2.plot(biases, res[kind][1], "o-", color=c, ms=3, lw=1,
                 label=f"{kind}, W = {width:g} Å")
-    a1.set_xlabel(r"$E - E_F$ (eV)")
+    a1.set_xlabel(r"$E - E_F^{\mathrm{ribbon}}$ (eV)" if fermi_ref == "ribbon" else r"$E - E_F$ (eV)")
     a1.set_ylabel(r"$T(E)$ ($e^2/h$ per spin)" if SYSTYPE == "NP"
                   else r"$T(E)$ ($e^2/h$, both spins)")
-    a1.set_xlim(energies[0] - mu0, energies[-1] - mu0)
+    a1.set_xlim(erel[0], erel[-1])
     a1.set_ylim(bottom=0)
     a1.axvline(0, color="k", ls=":", lw=0.6)
     a1.set_title(f"transmission (hopping cutoff {HOP_CUTOFF:g} eV"
@@ -3293,7 +3558,9 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
     else:
         a2.axhline(0, color="k", lw=0.5)
         a2.axvline(0, color="k", lw=0.5)
-    a2.set_title(f"Landauer I-V, rigid band, symmetric bias, T = {temperature:g} K",
+    a2.set_title(f"Landauer I-V, rigid band, symmetric bias, T = {temperature:g} K\n"
+                 + ("$\\mu_0$ = Fermi level of each neutral ribbon" if fermi_ref == "ribbon"
+                    else "$\\mu_0$ = bulk Fermi level"),
                  fontsize=10)
     a2.legend(fontsize=8)
     fig.tight_layout()
@@ -3305,47 +3572,56 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
     if spin:
         tcols, thead = _spin_columns(res, kinds, "T")
         icols, ihead = _spin_columns(res, kinds, "I")
-        fig, axs = plt.subplots(2, 2, figsize=(11, 8))
+        soc = SYSTYPE == "SOC"
+        ncol = 3 if soc else 2
+        fig, axs = plt.subplots(2, ncol, figsize=(5.5 * ncol, 8), squeeze=False)
         for row, (kind, width) in enumerate(zip(kinds, widths)):
-            at, ai = axs[row]
+            at, ai = axs[row][0], axs[row][-1]
             T, I, sres = res[kind]
             for name, c in (("up", "C3"), ("dn", "C0")):
-                at.plot(energies - mu0, sres["N"][name], color=c, alpha=0.3, lw=2.5,
+                at.plot(erel, sres["N"][name], color=c, alpha=0.3, lw=2.5,
                         drawstyle="steps-mid", label=f"channels {SPIN_ARROW[name]} (bands)")
-            at.plot(energies - mu0, T, color="0.6", lw=2.2, label="total")
+            at.plot(erel, T, color="0.6", lw=2.2, label="total")
             ai.plot(biases, I, color="0.6", lw=2.2, label="total")
             for k in _spin_keys_to_show():
                 col, ls = SPIN_STYLE[k]
-                at.plot(energies - mu0, sres["T"][k], color=col, ls=ls, lw=1,
-                        label=SPIN_LABELS[k])
-                ai.plot(biases, sres["I"][k], color=col, ls=ls, lw=1,
-                        label=SPIN_LABELS[k])
-            at.set_title(f"{kind}, W = {width:g} Å: spin-resolved transmission", fontsize=10)
+                if k in ("uu", "dd"):
+                    at.plot(erel, sres["T"][k], color=col, ls=ls, lw=1,
+                            label=SPIN_LABELS[k])
+                ai.plot(biases, sres["I"][k], color=col, ls=ls, lw=1, label=SPIN_LABELS[k])
+            at.set_title(f"{kind}, W = {width:g} Å: spin-conserving transmission", fontsize=10)
             ai.set_title(f"{kind}: spin-resolved current, T = {temperature:g} K", fontsize=10)
-            at.set_xlabel(r"$E - E_F$ (eV)")
+            at.set_xlabel(r"$E - E_F^{\mathrm{ribbon}}$ (eV)" if fermi_ref == "ribbon" else r"$E - E_F$ (eV)")
             at.set_ylabel(r"$T_{\sigma'\sigma}$ ($e^2/h$)")
             ai.set_xlabel("bias $V$ (V)")
             ai.set_ylabel(r"$I_{\sigma'\sigma}$ ($\mu$A)")
-            at.axvline(0, color="k", ls=":", lw=0.6)
-            for a in (at, ai):
+            panels = [at, ai]
+            if soc:                  # spin-flip num painel próprio (escala própria, sem eixo duplo)
+                af = axs[row][1]
+                for k in ("ud", "du"):
+                    col, ls = SPIN_STYLE[k]
+                    af.plot(erel, sres["T"][k], color=col, ls=ls, lw=1,
+                            label=SPIN_LABELS[k])
+                af.set_title(f"{kind}: spin-flip transmission", fontsize=10)
+                af.set_xlabel(r"$E - E_F^{\mathrm{ribbon}}$ (eV)" if fermi_ref == "ribbon" else r"$E - E_F$ (eV)")
+                af.set_ylabel(r"$T_{\sigma'\sigma}$, $\sigma' \neq \sigma$ ($e^2/h$)")
+                panels.append(af)
+            for a in panels:
                 a.axhline(0, color="k", lw=0.4)
                 a.legend(fontsize=7, title=r"$\sigma\to\sigma'$ (lead 0 $\to$ 1)",
                          title_fontsize=7)
-            if SYSTYPE == "SOC":     # spin-flip pequeno: eixo à direita com zoom
-                af = at.twinx()
-                for k in ("ud", "du"):
-                    col, ls = SPIN_STYLE[k]
-                    af.plot(energies - mu0, sres["T"][k], color=col, ls=ls, lw=0.6,
-                            alpha=0.5)
-                af.set_ylabel("spin-flip (zoom)", fontsize=8, color="C2")
+            for a in panels[::2]:
+                a.axvline(0, color="k", ls=":", lw=0.6)
         fig.tight_layout()
         fig.savefig(base + "_spin.png", dpi=150)
         plt.close(fig)
 
     np.savetxt(base + "_T.dat",
-               np.column_stack([energies - mu0, res["zigzag"][0], res["armchair"][0]]
+               np.column_stack([erel, res["zigzag"][0], res["armchair"][0]]
                                + tcols),
-               header="  ".join(["E-E_F(eV)  T_zigzag  T_armchair"] + thead)
+               header="  ".join([("E-E_F(fita)(eV)" if fermi_ref == "ribbon" else "E-E_F(eV)")
+                                 + "  T_zigzag  T_armchair"] + thead)
+                      + "   mu0-E_F(bulk): " + ", ".join(f"{k}={res['mu0'][k] - ebulk:+.4f}eV" for k in kinds)
                       + f"   hop_cutoff={HOP_CUTOFF} W={widths} L={length}"
                       + ("  [T_<fita>_<s'><s>: s = spin injetado (lead 0), "
                          f"s' = spin coletado (lead 1); projeção {projection}]" if spin else ""),
@@ -3353,11 +3629,12 @@ def run_iv(widths, vmax=3.0, nv=61, de=0.01, length=30.0, temperature=300.0,
     np.savetxt(base + "_IV.dat",
                np.column_stack([biases, res["zigzag"][1], res["armchair"][1]] + icols),
                header="  ".join(["V(V)  I_zigzag(uA)  I_armchair(uA)"] + ihead)
-                      + f"   T={temperature}K spin_degeneracy={2 if SYSTYPE == 'NP' else 1}",
+                      + f"   T={temperature}K spin_degeneracy={2 if SYSTYPE == 'NP' else 1}"
+                      + f" mu0={fermi_ref}: " + ", ".join(f"{k}={res['mu0'][k] - ebulk:+.4f}eV" for k in kinds),
                fmt="%12.6f")
     print(f"figura: {output}" + (f", {base}_spin.png" if spin else "")
           + f"; dados: {base}_T.dat, {base}_IV.dat")
-    return energies, biases, res
+    return erel, biases, res
 
 
 # ======================================================================
@@ -3405,11 +3682,16 @@ def main():
     ap.add_argument("--nv", type=int, default=61, help="número de pontos de bias [61]")
     ap.add_argument("--de", type=float, default=0.01, help="passo de energia de T(E) no I-V, eV [0.01]")
     ap.add_argument("--temperature", type=float, default=300.0, help="temperatura do I-V em K [300]")
+    ap.add_argument("--fermi", choices=["ribbon", "bulk"], default="ribbon",
+                    help="--iv: potencial químico em V = 0 (ribbon: nível de Fermi de cada "
+                         "fita neutra, ribbon_fermi_level; bulk: E_F do cristal 2D) [ribbon]")
     ap.add_argument("--no-spin", action="store_true",
                     help="SP/SOC: não resolve T e I por canal de spin (só o total)")
-    ap.add_argument("--spin-projection", choices=["sym", "block"], default="sym",
-                    help="SOC: projeção de spin de Gamma (sym: {P, Gamma}/2, soma = T exata; "
-                         "block: P Gamma P, componentes >= 0, soma != T) [sym]")
+    ap.add_argument("--spin-projection", choices=["modes", "sym", "block", "conservation"], default="modes",
+                    help="definição das componentes de spin (modes: spin dos modos dos "
+                         "leads, >= 0 e soma = T; sym/block: Gamma projetado na interface, "
+                         "só para comparação; conservation: só SP, lei de conservação S_z do "
+                         "Kwant nos leads, conferência independente) [modes]")
     ap.add_argument("-o", "--output", default=None,
                     help="figura de saída [bands_ribbons.png, ou iv_ribbons.png com --iv]")
     args = ap.parse_args()
@@ -3430,7 +3712,7 @@ def main():
         vmin, vmax = args.vrange if args.vrange else (0.0, args.vmax)
         run_iv((args.width_zz, args.width_ac), vmax, args.nv, args.de, args.length,
                args.temperature, args.nproc, args.output or "iv_ribbons.png", vmin=vmin,
-               spin=spin, projection=args.spin_projection)
+               spin=spin, projection=args.spin_projection, fermi_ref=args.fermi)
         return
     if args.output is None:
         args.output = "bands_ribbons.png"
@@ -3462,7 +3744,11 @@ def main():
         a = np.linalg.norm(_int_vec(ribbon_period(kind)))
         ax = axd[f"b{col}"]
         ax.plot(ks / a, E, "k-", lw=0.6)
-        ax.axhline(eref, color="r", ls="--", lw=0.6)
+        mu_rib, fl = ribbon_fermi_level(rib, info=True)
+        ax.axhline(eref, color="r", ls="--", lw=0.6, label=r"$E_F$ (bulk)")
+        ax.axhline(mu_rib, color="b", ls="-.", lw=0.8,
+                   label=r"$E_F$ (neutral ribbon)" + (", midgap" if fl["insulator"] else ""))
+        ax.legend(fontsize=7, loc="upper right", framealpha=0.9)
         ax.set_ylim(args.emin + eref, args.emax + eref)
         ax.set_xlim(ks[0] / a, ks[-1] / a)
         ax.set_xlabel(r"$k$ (Å$^{-1}$)")
@@ -3472,10 +3758,15 @@ def main():
         plot_ribbon_top(axd[f"s{col}"], rib, kind)
         print(f"{kind}: período {ribbon_period(kind)} ({a:.4f} Å), sites/célula {info}, "
               f"{E.shape[1]} bandas")
+        print(f"  nível de Fermi da fita neutra: {fl['shift']:+.4f} eV em relação ao E_F do bulk"
+              f" ({fl['electrons']:.3f} estados/célula"
+              + (f"; fita isolante, gap {fl['gap']:.3f} eV, meio do gap" if fl["insulator"] else "")
+              + ")")
 
         if transport:
             t0 = time.time()
-            syst = make_two_terminal(kind, width, args.length).finalized()
+            syst = make_two_terminal(kind, width, args.length,
+                                     spin_conservation=spin and args.spin_projection == "conservation").finalized()
             if spin:
                 sdata[kind] = spin_conductance(syst, energies, args.nproc, args.spin_projection)
                 T = sdata[kind]["total"]

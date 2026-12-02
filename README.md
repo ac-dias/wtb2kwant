@@ -248,7 +248,11 @@ writes `tests/results/mos2_np/REPORT.md` and the figures. Summary:
 - **Ribbon bands:** the primitive-period Bloch Hamiltonian matches `kwant.physics.Bands`
   on the supercell to 10⁻¹⁴ eV.
 - **Transmission of perfect ribbons:** an integer equal to the number of open channels.
-- **Landauer current:** reproduces the analytic case T = 1, where I/V = 2e²/h.
+- **Fermi level of the neutral 20 Å ribbons:** −0.113 eV (zigzag) and +0.178 eV (armchair)
+  from the bulk E_F, in both cases inside an edge band with one open channel.
+- **Landauer current:** reproduces the analytic case T = 1, where I/V = 2e²/h. With μ₀ at
+  the ribbon Fermi level, the zero-bias conductance at 300 K is 1.32 (zigzag) and 1.19
+  (armchair) × 2e²/h: one channel at μ₀, with the next band edge about 0.03 eV away.
 
 `tests/validate_mos2_yaehmop_np.py` validates the **non-orthogonal** path with an
 extended-Hückel MoS₂ model from YAeHMOP (17 orbitals, overlaps up to 0.44). It runs in
@@ -298,15 +302,6 @@ API of the generated script, and the validation.
 - The scissors operator is recorded in the generated script but not applied.
 - Non-orthogonal bases: Kwant operators (local DOS, currents) are not yet adapted to S.
 - Planned: nanotubes; 3D bulk crystals and slabs.
-
-### Pending: results with the ribbon Fermi level
-
-The figures, tables and I-V curves shown in this repository (README, manual, documentation
-site, `tests/results/`) were computed with the **bulk** Fermi level as E = 0 and as the
-chemical potential at zero bias (since v0.4.0, `--iv` uses the ribbon level by default). They must be recomputed with the Fermi level of the neutral ribbon
-(`ribbon_fermi_level`), which for the 20 Å MoS₂ ribbons is shifted by −0.11 eV (zigzag) and
-+0.18 eV (armchair). Statements that depend on it, such as the number of channels at E_F and
-dI/dV(0), must be revised.
 
 ### Pending tests
 

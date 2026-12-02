@@ -36,12 +36,12 @@ The residual 0.022 meV comes from the 6-decimal precision of the `hr` file. [F
 
 ## Nanoribbons and transmission
 
-[Figure 2](#fig-ribbons) shows 20 Å-wide zigzag (period $a$, 23 atoms per cell) and armchair (period $\sqrt3 a$, 38 atoms per cell) ribbons. The zigzag ribbon is metallic, with edge bands crossing $E_F$, as known for MoS₂ zigzag ribbons. The armchair ribbon has edge states inside the bulk gap. For perfect ribbons the Kwant transmission is an integer and equals the number of right-moving bands at every energy computed.
+[Figure 2](#fig-ribbons) shows 20 Å-wide zigzag (period $a$, 23 atoms per cell) and armchair (period $\sqrt3 a$, 38 atoms per cell) ribbons. Both have edge bands inside the bulk gap. The Fermi level of each neutral ribbon ([Fermi level of a ribbon](script.md#ribbon-fermi-level), blue dash-dot line) is 0.113 eV below the bulk $E_F$ (red dashed line) in the zigzag ribbon and 0.178 eV above it in the armchair ribbon. In both cases it lies in an edge band, and both ribbons are metallic with one open channel at their own $E_F$. For perfect ribbons the Kwant transmission is an integer and equals the number of right-moving bands at every energy computed (to $6\times10^{-11}$).
 
 <a id="fig-ribbons"></a>
 <figure markdown="span">
   ![Figure 2](figures/bands_ribbons.png)
-  <figcaption markdown="1">**Figure 2.** MoS₂ nanoribbons, $W=20$ Å, produced by `python kwant_model.py`. Top: band structures and Kwant transmission (blue), compared with the number of open channels counted from the bands (grey). Bottom: top views of the ribbons.</figcaption>
+  <figcaption markdown="1">**Figure 2.** MoS₂ nanoribbons, $W=20$ Å, produced by `python kwant_model.py`. Top: band structures with the bulk Fermi level (red dashed) and the Fermi level of the neutral ribbon (blue dash-dot), and Kwant transmission (black), compared with the number of open channels counted from the bands (grey). Energies are relative to the bulk $E_F$. Bottom: top views of the ribbons.</figcaption>
 </figure>
 
 ## Current–voltage characteristics {#current-voltage}
@@ -50,10 +50,10 @@ The current is obtained from the Landauer formula,
 
 $$
 I(V) = g_s\,\frac{e}{h}\int T(E)\,\big[f(E-\mu_L) - f(E-\mu_R)\big]\,dE,
-  \qquad \mu_{L,R} = E_F \pm \frac{eV}{2},
+  \qquad \mu_{L,R} = \mu_0 \pm \frac{eV}{2},
 $$
 
-where $f$ is the Fermi–Dirac distribution, and $g_s=2$ for spin-degenerate (NP) models and $g_s=1$ for SP/SOC models, whose $T$ already includes both spins. With $T$ in units of $e^2/h$ and energies in eV, $I[\mu\text{A}] = 38.74\,g_s\int T\,(f_L-f_R)\,dE$. Two approximations are made:
+where $f$ is the Fermi–Dirac distribution, $\mu_0$ is the zero-bias chemical potential (by default the Fermi level of each neutral ribbon, [Fermi level of a ribbon](script.md#ribbon-fermi-level)), and $g_s=2$ for spin-degenerate (NP) models and $g_s=1$ for SP/SOC models, whose $T$ already includes both spins. With $T$ in units of $e^2/h$ and energies in eV, $I[\mu\text{A}] = 38.74\,g_s\int T\,(f_L-f_R)\,dE$. Two approximations are made:
 
 -   **Rigid band:** $T(E)$ is computed at zero bias. There is no potential drop or self-consistent charge redistribution in the scattering region; only the Fermi windows of the leads move.
 
@@ -61,31 +61,31 @@ where $f$ is the Fermi–Dirac distribution, and $g_s=2$ for spin-degenerate (NP
 
 The implementation was checked against the analytic case $T=1$, which gives $I/V = 2e^2/h = 77.48\,\mu$A/V for $g_s=2$.
 
-[Figure 3](#fig-iv) shows $T(E)$ (355 energies, step 0.01 eV) and the $I$–$V$ curves from 0 to 3 V at 300 K for the 20 Å MoS₂ ribbons, obtained with `python kwant_model.py --iv`. With 12 processes the whole calculation took 2.7 minutes: 51 s for the zigzag ribbon and 108 s for the armchair ribbon. Selected values are listed in [Table 3](#tab-iv).
+[Figure 3](#fig-iv) shows $T(E)$ (355 energies, step 0.01 eV, relative to the Fermi level of each ribbon) and the $I$–$V$ curves from 0 to 3 V at 300 K for the 20 Å MoS₂ ribbons, obtained with `python kwant_model.py --iv`. The zero-bias chemical potential $\mu_0$ is the Fermi level of each neutral ribbon, computed with the same cheaper Hamiltonian: −0.113 eV (zigzag) and +0.178 eV (armchair) from the bulk $E_F$, within 0.4 meV of the full model. With 12 processes the whole calculation took 5 minutes: 192 s for the zigzag ribbon and 110 s for the armchair ribbon. Selected values are listed in [Table 3](#tab-iv).
 
--   **Low bias:** both ribbons have a single channel at $E_F$, so $dI/dV|_{V\to0}\approx 2e^2/h$ ($77.9$ and $74.6\,\mu$A/V for zigzag and armchair).
+-   **Low bias:** both ribbons have a single channel at $\mu_0$, but the next band edge is only about 0.03 eV away: below $\mu_0$ in the zigzag ribbon ($T=2$ from −0.03 eV, 4 from −0.07 eV) and above it in the armchair ribbon ($T=2$ from +0.04 eV). At 300 K the zero-bias conductance, $dI/dV|_{V\to0} = (2e^2/h)\int T(E)\,[-f'(E-\mu_0)]\,dE$, is therefore larger than one quantum: 1.32 (zigzag) and 1.19 (armchair) $\times\,2e^2/h$.
 
--   **Above about 0.4 V:** the bias window starts to include the valence band. The current then rises steeply, much more in the zigzag ribbon, which has more channels below $E_F$.
+-   **Zigzag:** the window $\mu_0\pm V/2$ reaches the many valence-band channels ($T\ge4$ below −0.2 eV) already at a few tenths of a volt, so the current rises steadily; the slope drops between about 1.5 and 2 V, where the upper edge of the window crosses the region of 1–2 channels above +0.5 eV.
 
--   **Plateau around 2 V:** it reflects the reduced number of channels between about 1 and 1.8 eV above $E_F$.
+-   **Armchair:** below the Fermi level the ribbon has a transmission gap ($T=0$ from −0.32 to −0.26 eV) and above it a wider one (from +0.46 to +0.84 eV), so the current grows slowly up to about 1 V and rises once the window reaches the valence band. The plateau around 2.2 V comes from the small number of channels between about 0.5 and 1.4 eV above $\mu_0$.
 
 These curves are rigid-band estimates for perfect ribbons. They are meant as a demonstration of the workflow, not as a quantitative prediction of device characteristics.
 
 <a id="tab-iv"></a>
-**Table 3.** Landauer current of 20 Å MoS₂ ribbons (300 K, hopping cutoff $10^{-3}$ eV).
+**Table 3.** Landauer current of 20 Å MoS₂ ribbons (300 K, hopping cutoff $10^{-3}$ eV, $\mu_0$ = Fermi level of each neutral ribbon).
 
 | $V$ (V)                      |  0.5 |  1.0  |  1.5  |  2.0  |  2.5  |  3.0  |
 |:-----------------------------|:----:|:-----:|:-----:|:-----:|:-----:|:-----:|
-| $I_\text{zigzag}$ ($\mu$A)   | 57.2 | 207.8 | 409.1 | 574.1 | 745.7 | 994.3 |
-| $I_\text{armchair}$ ($\mu$A) | 47.6 | 173.3 | 330.5 | 422.8 | 531.3 | 681.7 |
+| $I_\text{zigzag}$ ($\mu$A)   | 88.8 | 255.7 | 466.8 | 610.4 | 840.5 | 1097.5 |
+| $I_\text{armchair}$ ($\mu$A) | 48.7 | 105.9 | 226.9 | 381.5 | 455.9 | 585.9 |
 
 <a id="fig-iv"></a>
 <figure markdown="span">
   ![Figure 3](figures/iv_ribbons.png)
-  <figcaption markdown="1">**Figure 3.** Left: transmission of the 20 Å zigzag and armchair MoS₂ ribbons computed with the cheaper Hamiltonian (hopping cutoff $10^{-3}$ eV). Right: Landauer $I$–$V$ curves in the rigid-band approximation, with symmetric bias and $T=300$ K.</figcaption>
+  <figcaption markdown="1">**Figure 3.** Left: transmission of the 20 Å zigzag and armchair MoS₂ ribbons computed with the cheaper Hamiltonian (hopping cutoff $10^{-3}$ eV), relative to the Fermi level of each neutral ribbon. Right: Landauer $I$–$V$ curves in the rigid-band approximation, with symmetric bias and $T=300$ K.</figcaption>
 </figure>
 
-**Effect of the cheaper Hamiltonian.** At the 35 energies in $[-1.7, 1.7]$ eV shared with the full-model calculation of [Figure 2](#fig-ribbons), the transmission of the cut Hamiltonian is identical in 33/35 (zigzag) and 32/35 (armchair) points. The differences, of at most 2 channels, occur next to band edges, which the 31 meV band shifts move across the sampled energy. The $I$–$V$ curves are therefore reliable on the scale of the figure. For quantitative work, repeat the calculation with `--hop-cutoff 0`.
+**Effect of the cheaper Hamiltonian.** At 35 energies in $[-1.7, 1.7]$ eV around $\mu_0$ (every tenth point of the grid), the transmission of the cut Hamiltonian equals the open channels of the full model at the same energy in 33/35 (zigzag) and 34/35 (armchair) points. The differences, of at most 2 channels, occur next to band edges, which the 31 meV band shifts move across the sampled energy. The $I$–$V$ curves are therefore reliable on the scale of the figure. For quantitative work, repeat the calculation with `--hop-cutoff 0`.
 
 ## Non-orthogonal basis: MoS₂ from YAeHMOP {#yaehmop}
 
@@ -105,18 +105,20 @@ The non-orthogonal path is validated with an extended-Hückel model of monolayer
 
 -   For both 12 Å ribbons ([Figure 5](#fig-yae-ribbons)), the Kwant transmission computed with $H'=H-E(S-\mathbb{1})$ equals, at all 41 energies, the number of right-moving bands of the generalized ribbon problem. The difference is exactly zero. This is the end-to-end test of the exact substitution of [Non-orthogonal bases in Kwant](algorithms.md#non-orthogonal-bases).
 
--   The Landauer $I$–$V$ curves ([Figure 6](#fig-yae-iv)) took 11 s.
+-   Fermi level of the neutral ribbons: in this extended-Hückel model the edge bands that cross the bulk gap are empty, and $E_F$ falls near the top of the valence band, 1.28 eV (zigzag) and 1.07 eV (armchair) below the bulk mid-gap $E_F$. The 12 Å armchair ribbon is an insulator (gap 0.188 eV); its level is the middle of that gap. The 12 Å ribbons are stoichiometric, so the electron count does not depend on how the Mulliken populations are split between sites.
+
+-   The Landauer $I$–$V$ curves ([Figure 6](#fig-yae-iv)), with $\mu_0$ at these levels, took 25 s.
 
 <a id="fig-yae-ribbons"></a>
 <figure markdown="span">
   ![Figure 5](figures/yaehmop_bands_ribbons.png)
-  <figcaption markdown="1">**Figure 5.** Non-orthogonal MoS₂ ribbons ($W=12$ Å, extended Hückel): generalized band structures and Kwant transmission obtained with $H-E(S-\mathbb{1})$ (blue), compared with the number of open channels (grey).</figcaption>
+  <figcaption markdown="1">**Figure 5.** Non-orthogonal MoS₂ ribbons ($W=12$ Å, extended Hückel): generalized band structures and Kwant transmission obtained with $H-E(S-\mathbb{1})$ (blue), compared with the number of open channels (grey). Red dashed: bulk $E_F$ (mid-gap); blue dash-dot: Fermi level of the neutral ribbon.</figcaption>
 </figure>
 
 <a id="fig-yae-iv"></a>
 <figure markdown="span">
   ![Figure 6](figures/yaehmop_iv_ribbons.png)
-  <figcaption markdown="1">**Figure 6.** Transmission and Landauer $I$–$V$ curves of the non-orthogonal MoS₂ ribbons (300 K, rigid band).</figcaption>
+  <figcaption markdown="1">**Figure 6.** Transmission and Landauer $I$–$V$ curves of the non-orthogonal MoS₂ ribbons (300 K, rigid band, $\mu_0$ = Fermi level of each neutral ribbon).</figcaption>
 </figure>
 
 ## Spin-polarized and spin-orbit models {#spin-models}
@@ -154,7 +156,7 @@ The non-orthogonal path is validated with an extended-Hückel model of monolayer
 
 -   **MoS₂ SOC** (12 Å ribbons): $T$ equals the channel count to $10^{-11}$. With `modes` (the default) the four components are non-negative and add up to $T$ to $10^{-14}$. Near $E_F$ and in the conduction band the spin is almost conserved (median spin flip $1.5\times10^{-3}\,T$ zigzag, $6\times10^{-3}\,T$ armchair); at a few valence-band energies, band crossings where the SOC mixes even and odd orbitals, it reaches $0.22\,T$ (zigzag). There the interface projections become unstable: `sym` components go down to $-0.39$ and `block` ones add up to $T+4.7$, which is why `modes` is the default. With `modes` the transmission collected in each spin, $T_{\uparrow\uparrow}+T_{\uparrow\downarrow}$ and $T_{\downarrow\downarrow}+T_{\downarrow\uparrow}$, equals the spin-weighted channel counts $N_\sigma$ of the bands to 0.002 at every energy, since both measure the spin of the lead modes ([Figure 10](#fig-mos2-soc-iv), left and centre).
 
--   **$I$–$V$:** `run_iv` resolves the current by spin; the four components add up to the total current exactly, and the spin-flip currents stay below 1% of the total up to 3 V ([Figure 10](#fig-mos2-soc-iv), right).
+-   **$I$–$V$:** `run_iv` resolves the current by spin; the four components add up to the total current exactly, and with $\mu_0$ at the Fermi level of each neutral ribbon (1.26 eV (zigzag) and 1.06 eV (armchair) below the bulk mid-gap level, near the top of the valence band) the spin-flip currents stay below 3% of the total up to 3 V ([Figure 10](#fig-mos2-soc-iv), right).
 
 <a id="fig-sp-magnetic"></a>
 <figure markdown="span">

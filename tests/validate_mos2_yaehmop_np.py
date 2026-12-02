@@ -176,13 +176,17 @@ t0 = time.time()
 km.main()
 sys.argv = old
 dat = np.loadtxt(os.path.join(OUT, "bands_ribbons_transmission.dat"))
-w("| tipo | N (supercélula do lead) | sites/célula | max \\|T − canais\\| (41 energias) |")
-w("|---|---|---|---|")
+w("| tipo | N (supercélula do lead) | sites/célula | max \\|T − canais\\| (41 energias) | E_F^fita − E_F^bulk |")
+w("|---|---|---|---|---|")
 for col, kind in ((1, "zigzag"), (2, "armchair")):
     rib = km.make_ribbon(kind, W)
     nch = km.channel_count(rib, dat[:, 0])
+    mu, fl = km.ribbon_fermi_level(rib, info=True)
     w(f"| {kind} | {km.min_supercell(kind, W)} | {km.ribbon_info(rib)} | "
-      f"{np.abs(dat[:, col] - nch).max():.1e} |")
+      f"{np.abs(dat[:, col] - nch).max():.1e} | {fl['shift']:+.3f} eV"
+      + (f" (isolante, gap {fl['gap']:.3f} eV)" if fl["insulator"] else "") + " |")
+w("")
+w("A figura marca o E_F do bulk (meio do gap do cristal 2D) e o da fita neutra.")
 w(f"\nTempo (bandas + transmissão): {time.time() - t0:.0f} s")
 w("")
 w("![fitas](bands_ribbons.png)")
@@ -197,6 +201,10 @@ if not cli.skip_iv:
                                       output=os.path.join(OUT, "iv_ribbons.png"))
     w(f"T(E) com passo de 0,02 eV, modelo já com o alcance curto (sem cutoff extra); "
       f"tempo {time.time() - t0:.0f} s.")
+    w("Potencial químico em V = 0: nível de Fermi de cada fita neutra (padrão de `run_iv`).")
+    w("")
+    for kind in ("zigzag", "armchair"):
+        w(f"- {kind}: μ0 − E_F^bulk = {res['mu0'][kind]:+.3f} eV")
     w("")
     sel = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
     w("| V (V) | " + " | ".join(f"{v:g}" for v in sel) + " |")

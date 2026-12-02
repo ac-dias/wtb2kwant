@@ -1,6 +1,6 @@
 # Validação wtb2kwant: MoS2 monocamada (NP, Wannier90/VASP)
 
-Gerado em 2026-11-24 16:51 por `tests/validate_mos2_np.py`.
+Gerado em 2026-12-02 12:24 por `tests/validate_mos2_np.py`.
 Dados: `tests/data/mos2_np` (`tb_hr.dat` + `wannier90.wout`). Referência: `wannier90_band.dat`.
 
 ## 1. Leitura e folding dos centros
@@ -55,24 +55,26 @@ Dados: `tests/data/mos2_np` (`tb_hr.dat` + `wannier90.wout`). Referência: `wann
 
 ## 5. Transporte (fita perfeita, W = 20 Å, região de espalhamento de 30 Å)
 
-Numa fita perfeita a transmissão deve ser inteira e igual ao número de bandas que cruzam a energia com velocidade positiva.
+Numa fita perfeita a transmissão deve ser inteira e igual ao número de bandas que cruzam a energia com velocidade positiva. As energias são relativas ao nível de Fermi de cada fita neutra (E_F^fita, `ribbon_fermi_level`); a coluna ΔE_F = E_F^fita − E_F^bulk.
 
-| tipo | T(E−E_F = -0.5 eV) | T(E−E_F = +0.0 eV) | T(E−E_F = +0.2 eV) | T(E−E_F = +1.0 eV) | tempo |
-|---|---|---|---|---|---|
-| zigzag | 7.000 (bandas: 7) | 1.000 (bandas: 1) | 1.000 (bandas: 1) | 1.000 (bandas: 1) | 61 s |
-| armchair | 7.000 (bandas: 7) | 1.000 (bandas: 1) | 1.000 (bandas: 1) | 0.000 (bandas: 0) | 86 s |
+| tipo | ΔE_F (eV) | T(E−E_F^fita = -0.5 eV) | T(E−E_F^fita = +0.0 eV) | T(E−E_F^fita = +0.2 eV) | T(E−E_F^fita = +1.0 eV) | tempo |
+|---|---|---|---|---|---|---|
+| zigzag | -0.113 | 8.000 (bandas: 8) | 1.000 (bandas: 1) | 1.000 (bandas: 1) | 2.000 (bandas: 2) | 64 s |
+| armchair | +0.178 | 4.000 (bandas: 4) | 1.000 (bandas: 1) | 1.000 (bandas: 1) | 0.000 (bandas: 0) | 89 s |
 
 ## 6. Curvas I-V (Landauer, banda rígida, hamiltoniano com cutoff 1e-3 eV)
 
-I(V) = 2 (e/h) ∫ T(E) [f(E − E_F − V/2) − f(E − E_F + V/2)] dE, T = 300 K, T(E) com passo de 0,01 eV, calculado a bias zero.
+I(V) = 2 (e/h) ∫ T(E) [f(E − μ0 − V/2) − f(E − μ0 + V/2)] dE, T = 300 K, T(E) com passo de 0,01 eV, calculado a bias zero. μ0 = nível de Fermi de cada fita neutra (`run_iv(..., fermi_ref="ribbon")`, com o cutoff de 1e-3 eV).
 
 - Verificação analítica (T = 1): I/V = 77.481 µA/V (esperado 2e²/h = 77.481 µA/V)
-- Tempo total: 155 s
+- Tempo total: 302 s
+- zigzag: μ0 − E_F^bulk = -0.113 eV; T(μ0) = 1; dI/dV(0) = (2e²/h) ∫T(−f′)dE = 1.324 × 2e²/h a 300 K
+- armchair: μ0 − E_F^bulk = +0.178 eV; T(μ0) = 1; dI/dV(0) = (2e²/h) ∫T(−f′)dE = 1.194 × 2e²/h a 300 K
 
 | V (V) | 0.1 | 0.5 | 1 | 1.5 | 2 | 2.5 | 3 |
 |---|---|---|---|---|---|---|---|
-| I zigzag (µA) | 7.81 | 57.18 | 207.81 | 409.12 | 574.05 | 745.67 | 994.33 |
-| I armchair (µA) | 7.35 | 47.62 | 173.26 | 330.52 | 422.80 | 531.30 | 681.72 |
+| I zigzag (µA) | 11.12 | 88.78 | 255.65 | 466.75 | 610.43 | 840.49 | 1097.49 |
+| I armchair (µA) | 9.64 | 48.70 | 105.94 | 226.86 | 381.45 | 455.93 | 585.86 |
 
 ![iv](iv_ribbons.png)
 

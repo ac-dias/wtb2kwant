@@ -1,6 +1,6 @@
 # Validação wtb2kwant: base não ortogonal, MoS2 (YAeHMOP, Hückel estendido)
 
-Gerado em 2026-11-25 18:49 por `tests/validate_mos2_yaehmop_np.py`.
+Gerado em 2026-12-02 12:43 por `tests/validate_mos2_yaehmop_np.py`.
 Dados: `tests/data/mos2_yaehmop_np` (`huckel-NP.dat` + `basis_set-NP`). Referência: `MoS2.bind.band` (YAeHMOP).
 Base: Mo 5s5p4d (9 orbitais), S 3s3p (4 orbitais); 17 orbitais, S ≠ 1.
 
@@ -38,24 +38,30 @@ Modelo usado daqui em diante: cutoff H 0.001 eV, S 0.0001; E_F no meio do gap (-
 A transmissão usa H' = H − E(S − 1) (exata). Numa fita perfeita ela deve ser igual ao
 número de bandas do problema generalizado que cruzam E com velocidade positiva.
 
-| tipo | N (supercélula do lead) | sites/célula | max \|T − canais\| (41 energias) |
-|---|---|---|---|
-| zigzag | 4 | {'Mo1': 5, 'S1': 5, 'S2': 5} | 0.0e+00 |
-| armchair | 2 | {'Mo1': 8, 'S1': 8, 'S2': 8} | 0.0e+00 |
+| tipo | N (supercélula do lead) | sites/célula | max \|T − canais\| (41 energias) | E_F^fita − E_F^bulk |
+|---|---|---|---|---|
+| zigzag | 4 | {'Mo1': 5, 'S1': 5, 'S2': 5} | 0.0e+00 | -1.280 eV |
+| armchair | 2 | {'Mo1': 8, 'S1': 8, 'S2': 8} | 0.0e+00 | -1.070 eV (isolante, gap 0.188 eV) |
 
-Tempo (bandas + transmissão): 167 s
+A figura marca o E_F do bulk (meio do gap do cristal 2D) e o da fita neutra.
+
+Tempo (bandas + transmissão): 237 s
 
 ![fitas](bands_ribbons.png)
 
 ## 4. Curvas I-V (Landauer, banda rígida, 300 K)
 
-T(E) com passo de 0,02 eV, modelo já com o alcance curto (sem cutoff extra); tempo 11 s.
+T(E) com passo de 0,02 eV, modelo já com o alcance curto (sem cutoff extra); tempo 26 s.
+Potencial químico em V = 0: nível de Fermi de cada fita neutra (padrão de `run_iv`).
+
+- zigzag: μ0 − E_F^bulk = -1.280 eV
+- armchair: μ0 − E_F^bulk = -1.070 eV
 
 | V (V) | 0.5 | 1 | 1.5 | 2 | 2.5 | 3 |
 |---|---|---|---|---|---|---|
-| I zigzag (µA) | 58.00 | 116.61 | 173.53 | 230.02 | 271.70 | 334.52 |
-| I armchair (µA) | 56.62 | 77.72 | 102.09 | 109.18 | 122.83 | 177.81 |
+| I zigzag (µA) | 57.64 | 140.01 | 228.27 | 388.00 | 505.16 | 603.35 |
+| I armchair (µA) | 32.69 | 89.09 | 165.43 | 247.34 | 376.18 | 460.07 |
 
 ![iv](iv_ribbons.png)
 
-Tempo total da validação: 180 s.
+Tempo total da validação: 266 s.

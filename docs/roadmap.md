@@ -4,8 +4,6 @@
 
 -   **Non-orthogonal bases:** adapt `kwant.operator` densities and currents to the metric $S$; validate the remaining interfaces (SIESTA, DFTB+) with reference band structures.
 
--   **Pending: results with the ribbon Fermi level.** The figures, tables and $I$–$V$ curves shown in the repository (README, manual, this site, `tests/results/`) were computed with the bulk Fermi level as $E=0$ and as the zero-bias chemical potential (since version 0.4.0 `--iv` uses the ribbon level by default). They must be recomputed with the Fermi level of the neutral ribbon ([`ribbon_fermi_level`](script.md#ribbon-fermi-level)); for the 20 Å MoS₂ ribbons it is shifted by −0.11 eV (zigzag) and +0.18 eV (armchair). Statements that depend on it (channels at $E_F$, $dI/dV(0)$) must be revised.
-
 -   **Pending tests: inputs and band structures.**
 
     -   Wannier90 SP: no data set yet (two `.wout` files, up and down);

@@ -1,6 +1,6 @@
 # Validação wtb2kwant: sistemas com spin (SP e SOC)
 
-Gerado em 2026-11-25 15:46 por `tests/validate_spin.py`.
+Gerado em 2026-12-02 12:48 por `tests/validate_spin.py`.
 
 Convenção do transporte resolvido em spin: T_σ'σ, com σ = spin injetado no lead 0 e
 σ' = spin coletado no lead 1 (`uu`, `ud` = entra ↓ e sai ↑, `du`, `dd`). Padrão (`modes`):
@@ -24,7 +24,7 @@ Modelo: 56 spin-orbitais, 2 sites com 28 orbitais (base tier do FHI-aims, 28 por
 
 ![grafeno SP](graphene_sp_bands_vs_aims.png)
 
-Tempo: 3 s.
+Tempo: 2 s.
 
 ## 2. h-BN SP (CRYSTAL)
 
@@ -49,7 +49,7 @@ Dados: `tests/data/mos2_yaehmop_soc` (`huckel-SOC.dat` reduzido + `basis_set-SOC
 
 ![MoS2 SOC](mos2_soc_bands_vs_yaehmop.png)
 
-Tempo: 1 s.
+Tempo: 2 s.
 
 ## 4. Transporte resolvido em spin
 
@@ -61,7 +61,7 @@ Fita zigzag W = 10 Å (cutoff 1e-3 eV em H, 1e-4 em S), Δ = 0.3 eV, 81 energias
 - spin-flip: máx. |T↑↓|, |T↓↑| = 1.0e-14; máx. |T − ΣT_σ'σ| = 1.8e-15
 - Fita perfeita, canais por spin das bandas (`spin_channel_count`): máx. |T↑↑ − N↑| = 2.6e-12, máx. |T↓↓ − N↓| = 7.3e-13.
 - Rota do próprio Kwant (`conservation`: lei de conservação S_z nos leads, `smatrix.transmission((1, s'), (0, s))`): máx. |T↑↑ − T↑↑(modes)| = 5.6e-12, máx. |T↓↓ − T↓↓(modes)| = 2.0e-12; contra o exato: 7.1e-12 e 4.1e-12; spin-flip 0.0e+00.
-- Tempo: 53 s.
+- Tempo: 59 s.
 
 ![SP magnético](sp_magnetic_spin_transmission.png)
 
@@ -76,7 +76,7 @@ Fita zigzag W = 8 Å (cutoff 1e-3 eV em H, 1e-4 em S).
 | +0.3 | 2 | 2.000000 | 1.000000 | 1.000000 | 1.7e-16 |
 | +1.0 | 10 | 10.000000 | 5.000000 | 5.000000 | -8.4e-15 |
 
-T↑↑ = T↓↓ = T/2 = canais/2 (máx. desvio 6.0e-12). Rota do próprio Kwant (`conservation`): máx. diferença para `modes` 1.3e-11. Tempo: 82 s.
+T↑↑ = T↓↓ = T/2 = canais/2 (máx. desvio 6.0e-12). Rota do próprio Kwant (`conservation`): máx. diferença para `modes` 1.3e-11. Tempo: 77 s.
 
 ### 4c. MoS2 SOC: componentes de spin e spin-flip
 
@@ -109,25 +109,26 @@ Energias com maior spin-flip em `modes`, comparadas com `sym`:
 - `modes` mede o spin nos modos propagantes dos leads, a mesma grandeza dos canais por spin (N_σ): as componentes são ≥ 0, somam exatamente T, e o T coletado em cada spin acompanha N_σ.
 - Perto de E_F e na banda de condução o spin é quase conservado, como esperado para o MoS2, em que o SOC dominante (tipo Ising) conserva S_z. O spin-flip só cresce em cruzamentos de bandas da valência em que o SOC mistura orbitais pares e ímpares.
 - `sym` e `block` projetam o spin nos orbitais da interface, onde Γ inclui o acoplamento lead-região, que mistura os spins. Nesses cruzamentos as componentes ficam instáveis: negativas com `sym` e com soma muito maior que T com `block` (colunas acima). Ficam só como comparação.
-- Tempo: 937 s.
+- Tempo: 1090 s.
 
 ![MoS2 SOC spin](mos2_soc_spin_transmission.png)
 
 ### 4d. Curvas I-V resolvidas em spin (MoS2 SOC, `run_iv`)
 
-T(E) com passo de 0,02 eV, 300 K; tempo 613 s.
+T(E) com passo de 0,02 eV, 300 K; tempo 938 s.
+Potencial químico em V = 0: nível de Fermi de cada fita neutra (padrão de `run_iv`): zigzag -1.257 eV, armchair -1.060 eV em relação ao E_F do bulk.
 
 | fita | V (V) | I total (µA) | I↑↑ | I↓↓ | I↑↓ | I↓↑ | I total − ΣI_σ'σ |
 |---|---|---|---|---|---|---|---|
-| zigzag | 1 | 113.508 | 56.709 | 56.679 | 0.0600 | 0.0600 | -0.0000 |
-| zigzag | 2 | 226.409 | 113.063 | 112.951 | 0.1978 | 0.1978 | -0.0000 |
-| zigzag | 3 | 326.375 | 162.910 | 160.118 | 1.6730 | 1.6730 | -0.0000 |
-| armchair | 1 | 76.170 | 37.968 | 37.968 | 0.1170 | 0.1170 | -0.0000 |
-| armchair | 2 | 107.636 | 53.549 | 53.548 | 0.2696 | 0.2696 | -0.0000 |
-| armchair | 3 | 176.803 | 87.908 | 87.906 | 0.4947 | 0.4947 | -0.0000 |
+| zigzag | 1 | 128.386 | 63.817 | 60.969 | 1.7998 | 1.7998 | -0.0000 |
+| zigzag | 2 | 367.937 | 183.925 | 176.551 | 3.7307 | 3.7307 | -0.0000 |
+| zigzag | 3 | 579.109 | 287.907 | 280.086 | 5.5579 | 5.5579 | -0.0000 |
+| armchair | 1 | 87.522 | 43.381 | 43.379 | 0.3809 | 0.3809 | -0.0000 |
+| armchair | 2 | 242.420 | 120.307 | 120.306 | 0.9035 | 0.9035 | -0.0000 |
+| armchair | 3 | 453.859 | 221.821 | 221.812 | 5.1130 | 5.1130 | -0.0000 |
 
 ![iv](iv_soc.png)
 
 ![iv spin](iv_soc_spin.png)
 
-Tempo total: 1690 s.
+Tempo total: 2170 s.
