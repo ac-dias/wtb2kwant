@@ -66,6 +66,9 @@ so you can copy it, share it and modify it freely.
   - ribbon bands are computed from a Bloch Hamiltonian built with the primitive period,
     so they are not folded;
   - leads automatically use the smallest supercell that Kwant can finalize.
+- **Infinite sheets:** transport through a monolayer that is periodic in the transverse
+  direction (`kwant.wraparound`), along zigzag or armchair, with the conductance per
+  width integrated over the transverse momentum (`--sheet` in the generated script).
 - The generated script provides `make_ribbon`, `ribbon_bands`, `make_two_terminal`,
   `conductance` (parallel), `channel_count`, `ribbon_fermi_level` (Fermi level of the neutral ribbon), `bulk_hk` and more, plus a ready-to-run
   example: zigzag and armchair ribbon bands with the Kwant transmission.
@@ -178,7 +181,16 @@ Ts = spin_conductance(syst, [-0.5, 0.0, 0.5])
 By default (`--spin-projection modes`) the spin is measured on the propagating modes of
 the leads: T_s's = Tr[t† W₁^s' t W₀^s], where t is the transmission block of Kwant's
 scattering matrix and W^s the spin weight of each lead mode. This is the same quantity the
-spin channel counts use.
+spin channel counts use. The weight is the spin averaged along the lead over the fast
+precession: with SOC, modes with different k can carry non-orthogonal spins, and the spin of
+their superposition precesses along the lead. Pairs that precess within the spin coherence
+length (default 1000 Å, `--spin-coherence-length`) are averaged out, which is what a
+detector far from the device measures; nearly degenerate pairs, whose spin turns only over
+microns, keep their coherence and do not count as spin flip. The components barely
+depend on where the leads are attached (2e-6 for MoS₂ when the interface moves by ~20 Å).
+`--spin-projection modes-local` measures the
+spin on the lead cell next to the device instead, keeping the interference terms (this was
+`modes` up to v0.4.0).
 
 - **SP:** spin is conserved, so the result is exact: T↑ = `uu`, T↓ = `dd`, no spin flip.
   `--spin-projection conservation` checks it independently, with Kwant's own route: the
@@ -190,6 +202,12 @@ spin channel counts use.
 - **SOC:** the components are never negative and always add up to T. The lead modes
   themselves can mix the two spins, so near band crossings with strong SOC mixing the
   spin flip measures that mixing.
+- **Spin flip from scattering:** `add_onsite(syst, term)` adds any local operator to the
+  scattering region, for example a transverse exchange field that rotates the spin, and
+  `add_potential(syst, V)` adds a scalar potential V(site) (disorder, barriers, gates; with
+  the overlap S in a non-orthogonal basis). With spin-conserving leads and a transverse
+  field in the device, `modes`, `modes-local` and `conservation` agree with the exact
+  result to 1e-8 or better.
 - **For comparison:** `sym` and `block` project the spin on the orbitals of the lead
   interface instead, with the NEGF formula Tr[Γ₁^s' G Γ₀^s G†]:
   - `sym` uses {P, Γ}/2;
@@ -200,6 +218,36 @@ spin channel counts use.
   more than T with `block`.
 - **Wannier90 SOC:** the `tb_hr.dat` does not say which Wannier function carries which
   spin, so pass `--soc-spin-order blocks|interleaved` to the converter.
+
+### Infinite sheet (periodic transverse direction)
+
+Besides ribbons, the generated script can compute transport through the infinite
+monolayer, with no edges. The scattering region is a strip of the sheet, finite along the
+transport direction and periodic across it (period b, perpendicular to the transport). The
+leads are the semi-infinite sheet itself. `kwant.wraparound` turns the transverse momentum
+into the Kwant parameter `k_x`, and the conductance per width is
+
+G/W = (e²/h) (1/2π) ∫ T(E, k⊥) dk⊥ = (e²/h) ⟨T⟩_k / |b|   (per spin).
+
+```bash
+python kwant_model.py --sheet [--nk-perp 48] [--ne 61] [--emin -3 --emax 3]
+```
+
+This writes `sheet_transport.png` (T(E, k⊥) for transport along zigzag and armchair, and
+G/W) and `sheet_transport_G.dat`. In Python:
+
+```python
+from kwant_model import make_sheet_two_terminal, sheet_conductance, add_potential
+
+syst = make_sheet_two_terminal("zigzag", length=30.0)    # transport along a1 (x); tsupercell=2 doubles b
+add_potential(syst, lambda s: 0.3 if 10 < s.pos[0] < 20 else 0.0)   # e.g. a barrier (positions in Å)
+r = sheet_conductance(syst, [-1.0, 1.8], nk=48)   # r["T"][E, k], r["T_cell"], r["T_width"]
+```
+
+For a perfect sheet, T(E, k⊥) equals the number of bulk bands with positive velocity at
+that k⊥ (`sheet_channel_count`, computed from H(k) without Kwant). Kwant reproduces it to
+3e-10 for MoS₂ on 121 energies × 48 k⊥ (Wannier90; YAeHMOP NP and SOC in the tests). With `spin=True` the sheet transmission is also
+resolved by spin.
 
 ### Non-orthogonal Hamiltonians
 
@@ -264,27 +312,38 @@ about 3 min and writes `tests/results/mos2_yaehmop_np/REPORT.md`:
   ribbon bands at all energies, for both ribbons (difference exactly 0).
 
 `tests/validate_spin.py` validates the **SP and SOC** paths and the spin-resolved transport
-(about 28 min; `tests/results/spin/REPORT.md`):
+(about 40 min; `tests/results/spin/REPORT.md`):
 
 - **Graphene SP (FHI-aims):** the bands of each spin agree with the FHI-aims eigenvalues to
-  8×10⁻⁶ eV, which is the precision of the FHI-aims output.
+  8×10⁻⁶ eV, which is the precision of the FHI-aims output (7×10⁻⁵ eV with the reduced copy
+  of the data that ships with the repository).
 - **MoS₂ SOC (YAeHMOP):** 7×10⁻⁶ eV in VBM−6…+4 eV. The gap and the 165.011 meV SOC splitting
   at K are reproduced.
 - **h-BN SP (CRYSTAL):** wtb2kwant reproduces the `.ham` (10⁻¹² eV), but the file itself is
   defective: it is not Hermitian and gives metallic bands. This is an issue of the CRYSTAL
   interface.
 - **Synthetic ferromagnet** (MoS₂ with exchange H ∓ ΔS, exact test):
-  T↑↑(E) = T_NP(E+Δ) and T↓↓(E) = T_NP(E−Δ) to 10⁻¹¹, the spin flip is 10⁻²⁴, and each
-  spin component equals the spin channel count of the bands.
-- **MoS₂ SOC ribbons:** T equals the channel count and the `sym` components add up to T
-  exactly. The spin flip is ~10⁻³ T near E_F, but reaches ~0.1 T at a few valence-band
-  crossings, where `block` components add up to as much as 2.2 T.
+  T↑↑(E) = T_NP(E+Δ) and T↓↓(E) = T_NP(E−Δ) to 10⁻¹¹, the spin flip is 10⁻¹⁵, and each
+  spin component equals the spin channel count of the bands; Kwant's own route
+  (`conservation`) agrees to 10⁻¹¹.
+- **MoS₂ SOC ribbons:** T equals the channel count; with `modes` the components are
+  non-negative and add up to T exactly. The spin flip is ~10⁻³ T near E_F and in the
+  conduction band, and reaches ~0.2 T at a few valence-band crossings. Moving the lead
+  interface changes the components by 2×10⁻⁶.
+- **Spin flip created in the device:** a transverse exchange field in the scattering region
+  reproduces the exact result to 10⁻¹²; Anderson disorder keeps the spin flip of MoS₂ near
+  E_F at ~10⁻³ T.
+
+`tests/validate_sheet.py` checks the **infinite sheet** (about 22 min;
+`tests/results/sheet/REPORT.md`): for MoS₂, T(E, k⊥) equals the number of bulk bands with
+positive velocity to 3×10⁻¹⁰ on 121 energies × 48 k⊥, along zigzag and armchair.
 
 ```bash
-python -m pytest -q                        # quick regression tests (~2 min)
+python -m pytest -q                        # quick regression tests (~7 min)
 python tests/validate_mos2_np.py           # Wannier90 report (~13 min on 12 cores; --quick ~5 min)
 python tests/validate_mos2_yaehmop_np.py   # non-orthogonal report (~3 min)
-python tests/validate_spin.py              # SP/SOC report (~20 min)
+python tests/validate_spin.py              # SP/SOC report (~40 min)
+python tests/validate_sheet.py             # infinite sheet report (~22 min)
 ```
 
 ## Documentation
@@ -296,10 +355,14 @@ API of the generated script, and the validation.
 
 ## Current limitations and roadmap
 
-- Supported: Wannier90-type and non-orthogonal WanTiBEXOS input; 2D crystals (ribbons).
+- Supported: Wannier90-type and non-orthogonal WanTiBEXOS input; 2D crystals (ribbons and
+  infinite sheets).
 - Spin-resolved transport with SOC: the lead modes themselves can mix the spins, so the
-  split into spin channels follows the spin of the lead modes (`modes`, default).
-- The scissors operator is recorded in the generated script but not applied.
+  split into spin channels follows the spin of the lead modes, averaged along the lead over
+  the precession shorter than the spin coherence length (`modes`, default; 1000 Å).
+- The scissors operator is recorded in the generated script (`SCISSORS`) and not applied,
+  by design: it is a gap correction for the optical and excitonic properties computed
+  by WanTiBEXOS, not part of the transport model.
 - Non-orthogonal bases: Kwant operators (local DOS, currents) are not yet adapted to S.
 - Planned: nanotubes; 3D bulk crystals and slabs.
 
@@ -309,33 +372,27 @@ API of the generated script, and the validation.
 
 - **Wannier90 SP:** no data set yet (two `.wout` files, up and down).
 - **Wannier90 SOC:** no data set yet, needed to test `--soc-spin-order` on real data.
-- **CRYSTAL SP:** a correct `.ham` is needed; the current h-BN file is not Hermitian.
+- **CRYSTAL SP:** a correct `.ham` is needed; the current h-BN file is not Hermitian. A
+  reduced copy is in the automated tests, which check that the reader reproduces the file.
 - **SIESTA and DFTB+ inputs:** validate with 2D test cases. The available SIESTA example
   (Sn₃O₄) is 3D, and the DFTB+ example has no geometry file.
-- **FHI-aims and CRYSTAL in pytest:** add reduced data sets to the automated tests (today
-  `validate_spin.py` reads them from outside the repository).
 
 **Transport separated by spin channel**
 
-Already validated: an exact synthetic ferromagnet (T↑↑, T↓↓ = shifted NP transmission and
-spin channel counts), graphene SP (T↑↑ = T↓↓ = T/2), the SP channels against Kwant's own
-conservation-law route, and MoS₂ SOC ribbons (non-negative components, sum rule, spin
-collected in each channel = spin channel counts). Still
-pending:
+Already validated: an exact synthetic ferromagnet, graphene SP (FHI-aims, also in the
+automated tests), the SP channels against Kwant's own conservation-law route, MoS₂ SOC
+ribbons, the independence of the SOC split from the lead interface, and spin flip created
+in the scattering region (a transverse exchange field, exact; Anderson disorder in MoS₂
+SOC). Still pending:
 
 - **Real magnetic SP system:** a ferromagnetic or half-metallic 2D crystal with reference
   data; so far only the synthetic exchange model is tested.
 - **SOC components against another NEGF code:** compare T↑↑, T↓↓ and the spin-flip terms
-  T↑↓, T↓↑ with an independent spin-resolved calculation (e.g. TBtrans) on the same
-  Hamiltonian.
-- **Sensitivity of the SOC split:** with SOC the split into spin channels is not unique.
-  Check how the components depend on the position of the lead interface (lead supercell,
-  scattering-region length); with `modes` they should not depend on it.
-- **Physical spin flip:** systems where the spin flip comes from scattering rather than
-  from the lead modes, such as SOC ribbons with defects or disorder, or a Rashba term
-  from an out-of-plane field.
+  with an independent spin-resolved calculation (e.g. TBtrans) on the same Hamiltonian.
+- **Rashba term:** spin flip from an out-of-plane field needs a Rashba term in the model.
 - **Spin-resolved currents beyond the rigid band:** the spin I-V uses T(E) at zero bias;
-  test it with a bias-dependent potential once that is implemented.
+  test it with a bias-dependent potential once that is implemented (`add_potential` is the
+  building block).
 
 ## License
 

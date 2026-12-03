@@ -19,3 +19,5 @@ CLAUDE.md
 site/
 docs/figures/
 docs/wtb2kwant_manual.pdf
+# scripts intermediários gerados pelo validate_spin (embutem os dados)
+tests/results/spin/kwant_model_*.py

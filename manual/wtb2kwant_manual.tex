@@ -34,7 +34,7 @@
 \title{\includegraphics[width=0.32\linewidth]{figures/wtb2kwant_logo.png}\\[10pt]
 \tool{} --- User Manual\\[4pt]
 \large From \wtb{} tight-binding Hamiltonians to Kwant transport scripts}
-\author{Version 0.4.0}
+\author{Version 0.5.0}
 \date{\today}
 
 \begin{document}
@@ -89,7 +89,7 @@ $\;\longrightarrow\;$ \tool{} $\;\longrightarrow\;$
         (Section~\ref{sec:validation}).
 \end{itemize}
 
-\paragraph{Status (v0.4.0).}
+\paragraph{Status (v0.5.0).}
 \begin{itemize}[nosep]
   \item Supported:
         \begin{itemize}[nosep]
@@ -97,7 +97,7 @@ $\;\longrightarrow\;$ \tool{} $\;\longrightarrow\;$
           \item the non-orthogonal input from all \wtb{} localized-basis interfaces (SIESTA,
                 DFTB+, FHI-aims, CRYSTAL, YAeHMOP), with exact transport through
                 $H-E(S-\mathbb{1})$;
-          \item 2D crystals, nanoribbons, two-terminal transmission and Landauer $I$--$V$;
+          \item 2D crystals, nanoribbons and infinite sheets, two-terminal transmission and Landauer $I$--$V$;
           \item NP, SP and SOC, with spin-resolved transmission and current for SP and SOC
                 (validated against FHI-aims and YAeHMOP, Section~\ref{sec:val-spin}).
         \end{itemize}
@@ -405,8 +405,9 @@ through the wrong bonds.
   \item \textbf{Energy reference:} with \code{SHIFT\_TO\_FERMI = True} (the default in
         the script), $E_F$ is subtracted from the on-site blocks, so all energies are
         relative to the DFT Fermi level of the bulk crystal.
-  \item \textbf{Scissors operator:} it is recorded in the script (\code{SCISSORS}) but
-        \emph{not} applied.
+  \item \textbf{Scissors operator:} it is recorded in the script (\code{SCISSORS}) and
+        deliberately \emph{not} applied: it is a gap correction for the optical and
+        excitonic properties computed by \wtb{}, not part of the transport model.
 \end{itemize}
 
 \subsection{Kwant representation}
@@ -518,6 +519,21 @@ Function & Description \\
   bands for any hopping range (generalized problem if $S\neq\mathbb{1}$). \\
 \code{min\_supercell(kind, width)} & Smallest lead supercell that Kwant can finalize. \\
 \code{make\_two\_terminal(kind, width, length)} & Scattering region and two ribbon leads. \\
+\code{make\_sheet\_two\_terminal(kind, length, transverse, tsupercell)} & Infinite sheet: a
+  strip finite along the transport and periodic across it, with semi-infinite sheet leads
+  (Section~\ref{sec:sheet}). \\
+\code{sheet\_conductance(syst, energies, nk, spin)} & $T(E,k_\perp)$ on a transverse $k$
+  grid and its averages per transverse cell and per width. \\
+\code{sheet\_channel\_count(kind, energies, ks)} & Number of bulk bands with positive
+  velocity at each $(E,k_\perp)$, from $H(\mathbf k)$ without Kwant. \\
+\code{run\_sheet(energies, nk, length)} & The \code{--sheet} example (both directions). \\
+\code{add\_potential(syst, V)} & Adds a scalar potential $V$(site) (eV) to the scattering
+  region of \code{make\_two\_terminal}; leads stay at $V=0$. In a non-orthogonal basis the
+  elements are $\tfrac12(V_a+V_b)S_{ab}$, so a constant $V$ shifts the spectrum rigidly. For
+  disorder, barriers and gates. \\
+\code{add\_onsite(syst, term)} & Adds a matrix \code{term(site)} (eV) to the on-site blocks
+  of the scattering region, as given (no $S$): any local operator, e.g.\ a transverse
+  exchange field that rotates the spin. \\
 \code{conductance(syst, energies, nproc)} & $T_{0\to1}(E)$ in $e^2/h$ (no spin factor),
   parallelized over energies. \\
 \code{spin\_conductance(syst, energies, nproc, projection)} & SP/SOC: dict with the total
@@ -545,11 +561,13 @@ Function & Description \\
 python kwant_model.py [--width-zz W] [--width-ac W] [--emin E] [--emax E]
                       [--nk NK] [--no-transport] [--ne NE] [--length L]
                       [--nproc P] [--hop-cutoff X] [-o FIGURE]
+python kwant_model.py --sheet [--nk-perp NK] [--ne NE] [--emin E] [--emax E] [--length L]
 python kwant_model.py --iv [--vrange VMIN VMAX] [--nv NV] [--de DE] [--temperature K]
                       [--fermi {ribbon,bulk}] [--hop-cutoff X] [--length L]
                       [--nproc P] [-o FIGURE]
 # SP/SOC only
-                      [--no-spin] [--spin-projection {modes,sym,block,conservation}]
+                      [--no-spin] [--spin-projection {modes,modes-local,sym,block,conservation}]
+                      [--spin-coherence-length LC]
 \end{lstlisting}
 Widths and lengths are in \AA{} (default 20 and 30). The energy window defaults to
 $[-3, 3]$\,eV around $E_F$, sampled with \code{--ne} 61 energies for $T(E)$. The output
@@ -592,17 +610,40 @@ propagating modes of the leads:
 where $\sigma$ is the spin injected from lead 0, $\sigma'$ the spin collected in lead 1, $t$
 the $1\leftarrow0$ block of the scattering matrix (\code{kwant.smatrix}), $W_0^\sigma$ the
 spin weight of the incoming modes of lead 0 and $W_1^{\sigma'}$ that of the outgoing modes of
-lead 1. $W^\uparrow = M^{-1/2} A^\dagger P_\uparrow A\, M^{-1/2}$, with $A = S^{1/2}\phi$ the
-propagating-mode wave functions on the lead cell next to the scattering region (with the
-cell overlap $S$ in a non-orthogonal basis) and $M = A^\dagger A$;
-$W^\downarrow = \mathbb{1} - W^\uparrow$. Both are positive, so the components are never
-negative, and they add up to $T$ exactly. The matrices are coherent over all modes: a
-pure spin injected into the lead is in general a superposition of modes with different
-$k$ (with SOC, nearly degenerate pairs of opposite-spin bands hybridize), and its spin
-only precesses over a length $2\pi/\Delta k$; weighting each mode separately would count
-that hybridization as spin flip. Only the propagating modes
-enter, not the lead--device coupling, so the transmission collected in each spin
-follows the spin channel counts. The keys are \code{uu}, \code{ud} (down in, up out),
+lead 1. $W^\uparrow = M^{-1/2} B^\uparrow M^{-1/2}$ and $W^\downarrow = \mathbb{1} -
+W^\uparrow$, with $M_{mn} = \phi_m^\dagger S(k)\,\phi_n$ and $B^\uparrow_{mn} =
+\phi_m^\dagger P_\uparrow S(k)\,\phi_n$, where $\phi_m$ are the propagating modes on a lead
+cell and $S(k) = S_0 + S_1 e^{-ik} + S_1^\dagger e^{ik}$ is the Bloch overlap of the lead
+($\mathbb{1}$ in an orthogonal basis; since $S$ is diagonal in spin, $P_\uparrow S
+P_\uparrow$ is the exact spin-up weight). Both matrices are positive, so the components are
+never negative, and they add up to $T$ exactly.
+
+The weight is the spin \emph{averaged along the lead} over the fast precession. With SOC,
+modes with different $k$ can have non-orthogonal spins, and the spin of a superposition
+precesses along the lead as $e^{i(k_m-k_n)x}$. When the precession length
+$2\pi/|k_m-k_n|$ is shorter than the spin coherence length $\ell_c$, a detector far from the
+device sees only its average, so these pairs are left out of $M$ and $B$. Pairs that precess
+more slowly (nearly degenerate modes, $2\pi/|k_m-k_n|>\ell_c$) keep their interference terms:
+over the distances that matter their spin does not turn, and averaging it would count a
+precession over microns as spin flip. The default is $\ell_c=1000$\,\AA{}
+(\code{SPIN\_COHERENCE\_LENGTH}, the argument \code{coherence\_length}, or
+\code{--spin-coherence-length}); $\ell_c=0$ averages every pair with different $k$. Without
+the cut, the armchair ribbon of MoS$_2$ with SOC showed a spurious spin flip of about $0.5\,T$
+in the conduction band, from pairs of opposite-spin modes with $|\Delta k|\sim10^{-4}$--$10^{-3}$
+per lead cell; with $\ell_c=1000$\,\AA{} it drops to 0.006--0.06, close to \code{modes-local}.
+With $\ell_c=0$ the components depend neither on the length of the scattering region nor on
+the lead supercell (to $10^{-11}$, also in a strong-SOC test model where the spin flip reaches 2).
+With $\ell_c=1000$\,\AA{} a small dependence remains, as expected: the spin of a pair kept
+coherent turns by about $\Delta k\,\Delta L$ when the lead interface moves by $\Delta L$, with
+$|\Delta k|<2\pi/\ell_c$. Moving the interface by about 20\,\AA{} changes the components by
+$2\times10^{-6}$ for MoS$_2$ and $10^{-2}$ in the test model, against 0.3 for
+\code{modes-local} (Section~\ref{sec:val-spin}).
+\code{projection="modes-local"} (\code{--spin-projection modes-local}; the \code{modes} of
+v0.3.1--v0.4.0) measures the spin on the lead cell next to the scattering region instead,
+with $A = S_0^{1/2}\phi$, $M = A^\dagger A$ and $B^\uparrow = A^\dagger P_\uparrow A$ over
+all modes, keeping the interference terms; it depends on where, and over which cell, the
+spin is measured when the spin flip is strong. Only the propagating modes enter, not the
+lead--device coupling, so the transmission collected in each spin follows the spin channel counts. The keys are \code{uu}, \code{ud} (down in, up out),
 \code{du} and \code{dd}.
 
 For comparison, \code{projection="sym"} or \code{"block"} uses the NEGF formula
@@ -635,6 +676,39 @@ from kwant_model import make_two_terminal, spin_conductance
 syst = make_two_terminal("zigzag", width=20.0, length=30.0).finalized()
 Ts = spin_conductance(syst, [-0.5, 0.0, 0.5])
 Ts["uu"], Ts["dd"], Ts["ud"] + Ts["du"], Ts["mix"]
+\end{lstlisting}
+
+\subsection{Infinite sheet}\label{sec:sheet}
+\code{make\_sheet\_two\_terminal(kind, length)} builds transport through the infinite
+monolayer, with no edges. The scattering region is the strip $0\le\mathbf r\cdot\hat{\mathbf
+e} - u_0 < L$ of the sheet, periodic along the transverse lattice vector $\mathbf b$, the
+shortest one perpendicular to the transport direction $\hat{\mathbf e}$:
+$\mathbf a_1+2\mathbf a_2$ ($|\mathbf b|=\sqrt3\,a$) for transport along zigzag and
+$\mathbf a_1$ ($|\mathbf b|=a$) along armchair. The leads are the semi-infinite sheet; their
+period $T'$ forms a primitive cell with $\mathbf b$ ($\det=\pm1$) and need not be parallel to
+$\hat{\mathbf e}$, and the lead uses the smallest supercell $NT'$ that Kwant can finalize
+(\code{min\_supercell\_sheet}). \code{kwant.wraparound} turns the transverse direction into
+a Bloch phase, the Kwant parameter \code{k\_x} (phase per $\mathbf b$, in $[-\pi,\pi)$).
+Hoppings of any range across the periodic boundary are allowed, including hoppings of a
+site to its own images. The region and the leads use the same fundamental domain along
+$\mathbf b$ (\code{add\_site\_family(..., other\_vectors=[T'])}); otherwise Kwant cannot
+attach the wrapped lead. \code{sheet\_conductance} computes $T(E,k_\perp)$ on a midpoint
+grid of \code{nk} phases, in parallel over all $(E,k_\perp)$ pairs, and
+\begin{equation}
+  \frac{G}{W} = \frac{e^2}{h}\,\frac{1}{2\pi}\int T(E,k_\perp)\,dk_\perp
+  = \frac{e^2}{h}\,\frac{\langle T\rangle_k}{|\mathbf b|}
+\end{equation}
+per spin (\code{T\_width}, in $e^2/h$ per \AA; \code{T\_cell} $=\langle T\rangle_k$).
+\code{tsupercell} repeats $\mathbf b$, for defects or disorder with a transverse period of
+\code{tsupercell} cells. \code{add\_potential} and \code{add\_onsite} work on the wrapped
+region; in a non-orthogonal basis the potential uses $S(k_\perp)$, including the periodic
+images. With \code{spin=True} the spin components (Section~\ref{sec:spin}) are resolved in
+$k_\perp$ as well. The example \code{--sheet} (with \code{--nk-perp}, default 48) runs both
+directions and writes \code{sheet\_transport.png} and \code{sheet\_transport\_G.dat}.
+\begin{lstlisting}[language=Python]
+from kwant_model import make_sheet_two_terminal, sheet_conductance
+syst = make_sheet_two_terminal("zigzag", length=30.0)
+r = sheet_conductance(syst, [-1.0, 1.8], nk=48)  # r["T"][E, k], r["T_width"]
 \end{lstlisting}
 
 \subsection{Fermi level of a ribbon}\label{sec:ribbon-ef}
@@ -929,18 +1003,22 @@ level of the neutral ribbon.}
 \end{figure}
 
 \subsection{Spin-polarized and spin-orbit models}\label{sec:val-spin}
-\code{tests/validate\_spin.py} (about 28\,min on 12 cores) writes
-\code{tests/results/spin/REPORT.md}. The MoS$_2$ data ship with the repository; the FHI-aims
-and CRYSTAL data are large and are read from \code{\$WTB2KWANT\_INTERFACES\_TEST} (the
-sections are skipped if they are missing).
+\code{tests/validate\_spin.py} (about 40\,min on 12 cores) writes
+\code{tests/results/spin/REPORT.md}. All data sets ship with the repository. The FHI-aims and
+CRYSTAL files are reduced copies made by \code{tests/data/reduce\_interface\_data.py}
+(graphene: entries with $|H|>10^{-5}$\,eV or $|S|>10^{-6}$ and 9 of the 81 $k$ points per
+spin; h-BN: $|H|>10^{-4}$\,eV or $|S|>10^{-5}$, and only the lattice and atoms of the CRYSTAL
+\code{.out}). To run on the original files, point \code{WTB2KWANT\_INTERFACES\_TEST} to them.
 
 \paragraph{Bands.}
 \begin{itemize}[nosep]
   \item \textbf{Graphene SP, FHI-aims} (56 spin-orbitals, tier basis): the bands of each spin
         block agree with the FHI-aims \code{band1xxx.out} (up) and \code{band2xxx.out} (down)
-        at the 81 mesh points to $8\times10^{-6}$\,eV in $E-E_F\in[-20,10]$\,eV, limited by
-        the 5 decimals of the FHI-aims output (Figure~\ref{fig:graphene-sp}). Up and down are
-        identical, and the Dirac point sits at $E_F$.
+        at the 9 $k$ points of the reduced data to $7\times10^{-5}$\,eV in
+        $E-E_F\in[-20,10]$\,eV (Figure~\ref{fig:graphene-sp}). The deviation comes from the cut
+        of the reduced data; the full file agrees to $8\times10^{-6}$\,eV, the 5 decimals of the
+        FHI-aims output. Up and down are identical, and the Dirac point sits at $E_F$, with a
+        gap of $4\times10^{-4}$\,eV opened by the cut.
   \item \textbf{MoS$_2$ SOC, YAeHMOP} (34 spin-orbitals, up-down coupling up to 0.10\,eV):
         $7\times10^{-6}$\,eV in VBM$-6$\dots VBM$+4$\,eV; the gap (2.268108\,eV) and the SOC
         splitting of the top valence band at K (165.011\,meV) are reproduced
@@ -949,7 +1027,7 @@ sections are skipped if they are missing).
         by less than $10^{-7}$\,eV in that window.
   \item \textbf{h-BN SP, CRYSTAL:} \tool{} reproduces a direct Fourier sum of the \code{.ham}
         to $3\times10^{-12}$\,eV, but the file itself is defective: $H(\mathbf R)\neq
-        H(-\mathbf R)^\dagger$ by up to 37\,eV, one $\mathbf R$ has no $-\mathbf R$ partner, and
+        H(-\mathbf R)^\dagger$ by up to 37\,eV, one $\mathbf R$ of the full file has no $-\mathbf R$ partner, and
         the bands are metallic, whereas h-BN is an insulator. The problem lies in the CRYSTAL
         interface of \wtb{}; this data set cannot serve as a reference until it is fixed.
 \end{itemize}
@@ -958,7 +1036,7 @@ sections are skipped if they are missing).
 \centering
 \includegraphics[width=\linewidth]{figures/graphene_sp_bands_vs_aims.png}
 \caption{Graphene SP from FHI-aims. Left: bands of the converted model. Right: deviation
-from the FHI-aims eigenvalues at the 81 mesh points, both spins.}
+from the FHI-aims eigenvalues at the 9 $k$ points of the reduced data, both spins.}
 \label{fig:graphene-sp}
 \end{figure}
 
@@ -976,7 +1054,7 @@ compared with the band structure (\code{spin\_channel\_count}).
         with an exchange splitting, $H_{\uparrow,\downarrow} = H \mp \Delta S$ with
         $\Delta=0.3$\,eV. Then $T_{\uparrow\uparrow}(E)=T_\text{NP}(E+\Delta)$ and
         $T_{\downarrow\downarrow}(E)=T_\text{NP}(E-\Delta)$: both hold to $10^{-11}$ on 81
-        energies, the spin-flip terms are $10^{-24}$, and $T_{\uparrow\uparrow}$,
+        energies, the spin-flip terms are $10^{-15}$, and $T_{\uparrow\uparrow}$,
         $T_{\downarrow\downarrow}$ equal the spin channel counts to $10^{-11}$
         (Figure~\ref{fig:sp-magnetic}).
   \item \textbf{Graphene SP:} $T_{\uparrow\uparrow}=T_{\downarrow\downarrow}=T/2$ equals half
@@ -989,14 +1067,36 @@ compared with the band structure (\code{spin\_channel\_count}).
   \item \textbf{MoS$_2$ SOC} (12\,\AA{} ribbons): $T$ equals the channel count to $10^{-11}$.
         With \code{modes} (the default) the four components are non-negative and add up to $T$
         to $10^{-14}$. Near $E_F$ and in the conduction band the spin is almost conserved
-        (median spin flip $1.5\times10^{-3}\,T$ zigzag, $6\times10^{-3}\,T$ armchair); at a few
+        (median spin flip $1.6\times10^{-3}\,T$ zigzag, $6\times10^{-3}\,T$ armchair); at a few
         valence-band energies, band crossings where the SOC mixes even and odd orbitals, it
-        reaches $0.22\,T$ (zigzag). There the interface projections become unstable: \code{sym}
+        reaches $0.23\,T$ (zigzag). There the interface projections become unstable: \code{sym}
         components go down to $-0.39$ and \code{block} ones add up to $T+4.7$, which is why
         \code{modes} is the default. With \code{modes} the transmission collected in each spin,
         $T_{\uparrow\uparrow}+T_{\uparrow\downarrow}$ and $T_{\downarrow\downarrow}+T_{\downarrow\uparrow}$, equals the
         spin-weighted channel counts $N_\sigma$ of the bands to 0.002 at every energy, since both
         measure the spin of the lead modes (Figure~\ref{fig:mos2-soc-iv}, left and centre).
+        With $\ell_c=0$ (full average) the armchair ribbon shows a spurious spin flip of up to
+        $0.49\,T$ in the conduction band, from the slow precession of nearly degenerate
+        opposite-spin pairs; with $\ell_c=1000$\,\AA{} the largest spin flip is $0.016\,T$, the
+        same as \code{modes-local}.
+  \item \textbf{Dependence on the lead interface:} for perfect ribbons, the scattering region
+        grown from 1 to 3 lead cells and the lead supercell from $N_0$ to $N_0+2$. For MoS$_2$
+        SOC, \code{modes} changes by at most $2\times10^{-6}$, \code{modes-local} by
+        $2\times10^{-3}$ and \code{sym} by $10^{-2}$. In a strong-SOC test model (the MoS$_2$ SOC
+        Hamiltonian with $S$ dropped, spin flip up to 2), \code{modes} with $\ell_c=0$ changes
+        only by rounding, \code{modes} with $\ell_c=1000$\,\AA{} by $10^{-2}$ (pairs kept
+        coherent, whose spin turns by $\Delta k\,\Delta L$), and \code{modes-local} and
+        \code{sym} by up to 0.3.
+  \item \textbf{Spin flip created in the scattering region:} a transverse exchange field
+        $b\,\sigma_x$ ($b=0.15$\,eV) on the region of an SP ribbon, with pure-spin leads
+        (\code{add\_onsite}). Without exchange in the leads the result is exact,
+        $t_{\uparrow\uparrow}=(t_++t_-)/2$ and $t_{\downarrow\uparrow}=(t_+-t_-)/2$ with $t_\pm$
+        from the NP model with $\pm b$: \code{modes} agrees with it to $2\times10^{-12}$, and
+        \code{modes}, \code{modes-local} and \code{conservation} agree with each other to
+        $6\times10^{-12}$, also with exchange $\Delta=0.3$\,eV in the leads. Anderson disorder on
+        MoS$_2$ SOC (\code{add\_potential}, up to $w=1$\,eV, 6 realizations) keeps the spin flip
+        near $E_F$ at $10^{-3}$ of $T$, since the Ising-type SOC conserves $S_z$; in the valence
+        band it grows from 2\% to 4\% of $T$.
   \item \textbf{$I$--$V$:} \code{run\_iv} resolves the current by spin; the four components add
         up to the total current exactly, and with $\mu_0$ at the Fermi level of each neutral ribbon (1.26\,eV (zigzag) and 1.06\,eV (armchair) below the bulk mid-gap level, near the top of the valence band) the spin-flip currents stay below 3\% of the total up to 3~V (Figure~\ref{fig:mos2-soc-iv}, right).
 \end{itemize}
@@ -1020,12 +1120,49 @@ spin-resolved Landauer current at 300\,K (right).}
 \label{fig:mos2-soc-iv}
 \end{figure}
 
+\subsection{Infinite sheet}\label{sec:val-sheet}
+Transport through the infinite MoS$_2$ monolayer (Section~\ref{sec:sheet}), Wannier90 model,
+cutoff $10^{-5}$\,eV, scattering region 30\,\AA{} long (\code{tests/validate\_sheet.py}, report in
+\code{tests/results/sheet/}):
+\begin{itemize}
+  \item \textbf{Geometry:} along zigzag, $\mathbf b=\mathbf a_1+2\mathbf a_2$ ($|\mathbf b|=5.48$\,\AA)
+        and lead supercell $N=15$; along armchair, $\mathbf b=\mathbf a_1$ ($|\mathbf b|=3.17$\,\AA) and $N=8$.
+  \item \textbf{$T(E,k_\perp)$ against the bands:} on 121 energies in $[-3,3]$\,eV and 48 transverse
+        momenta, Kwant agrees with the number of bulk bands with positive velocity
+        (\code{sheet\_channel\_count}) to $3\times10^{-10}$ in both directions (Figure~\ref{fig:sheet-tek}).
+        The band count needs a dense line along the transport: with 2001 points it missed small pockets
+        near band extrema and differed by 1--2 channels at a few energies; the default is 20001.
+  \item \textbf{Transverse convergence:} 48 momenta reproduce $G/W$ of a 400-point grid to
+        0.2 (zigzag) and 0.4 (armchair) $e^2/h$ per nm, the largest errors at the van Hove peaks.
+  \item \textbf{Sheet against ribbons:} $G=0$ in $[-0.05,+1.68]$\,eV, the bulk gap, while the 20\,\AA{}
+        ribbons conduct inside it through edge states; in the bands the sheet conducts more per width
+        than the ribbons, and it is nearly isotropic (largest $|G/W_{zz}-G/W_{ac}|$ = 0.67\,$e^2/h$ per nm,
+        in the valence band below $-1.2$\,eV; Figure~\ref{fig:sheet-ribbons}).
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/mos2_sheet_T_E_k.png}
+\caption{Infinite MoS$_2$ sheet: $T(E,k_\perp)$ for transport along zigzag (left) and armchair (right),
+48 transverse momenta. $k_\perp$ is the phase per transverse period $\mathbf b$.}
+\label{fig:sheet-tek}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/mos2_sheet_vs_ribbons.png}
+\caption{Conductance per width of the infinite sheet (lines: band count on 400 transverse momenta;
+circles: Kwant on 48) and of 20\,\AA{} ribbons (dashed, $T$ divided by the nominal width), per spin.}
+\label{fig:sheet-ribbons}
+\end{figure}
+
 \subsection{Running the tests}
 \begin{lstlisting}[language=bash]
-python -m pytest -q                         # fast regression tests (~2 min)
+python -m pytest -q                         # fast regression tests (~7 min)
 python tests/validate_mos2_np.py            # Wannier90 MoS2, full report (~13 min)
 python tests/validate_mos2_yaehmop_np.py    # non-orthogonal MoS2 (~3 min)
-python tests/validate_spin.py               # SP and SOC (~20 min)
+python tests/validate_spin.py               # SP and SOC (~40 min)
+python tests/validate_sheet.py              # infinite sheet (~22 min)
 \end{lstlisting}
 \code{validate\_mos2\_yaehmop\_np.py} (non-orthogonal, about 3\,min) uses
 \code{tests/data/mos2\_yaehmop\_np} (override with \code{WTB2KWANT\_MOS2\_YAEHMOP\_DIR}).
@@ -1042,7 +1179,8 @@ run takes about 13\,min on 12 cores.
 \begin{itemize}
   \item \textbf{$I$--$V$ beyond the rigid-band picture:} include a bias-dependent
         electrostatic potential (for example a linear drop or a self-consistent
-        Poisson solution) as on-site terms that depend on Kwant \code{params}.
+        Poisson solution) with \code{add\_potential}, as terms that depend on Kwant
+        \code{params}.
   \item \textbf{Non-orthogonal bases:} adapt \code{kwant.operator} densities and
         currents to the metric $S$; validate the remaining interfaces (SIESTA, DFTB+) with
         reference band structures.
@@ -1052,36 +1190,35 @@ run takes about 13\,min on 12 cores.
           \item Wannier90 SOC: no data set yet, needed to test \code{--soc-spin-order} on
                 real data;
           \item CRYSTAL SP: a correct \code{.ham} is needed; the current h-BN file is not
-                Hermitian (Section~\ref{sec:val-spin});
+                Hermitian (Section~\ref{sec:val-spin}). A reduced copy is in the automated
+                tests, which check that the reader reproduces the file;
           \item SIESTA and DFTB+ inputs on 2D systems. The available SIESTA example
-                (Sn$_3$O$_4$) is 3D, and the DFTB+ example has no geometry;
-          \item reduced FHI-aims and CRYSTAL data sets in the automated tests (today
-                \code{validate\_spin.py} reads them from outside the repository).
+                (Sn$_3$O$_4$) is 3D, and the DFTB+ example has no geometry.
         \end{itemize}
   \item \textbf{Pending tests: transport separated by spin channel.} Already validated: an
-        exact synthetic ferromagnet, graphene SP, the SP channels against Kwant's own
-        conservation-law route and MoS$_2$ SOC ribbons (Section~\ref{sec:val-spin}). Still pending:
+        exact synthetic ferromagnet, graphene SP (FHI-aims, also in the automated tests),
+        the SP channels against Kwant's own conservation-law route, MoS$_2$ SOC ribbons,
+        the independence of the SOC split from the lead interface, and spin flip created in
+        the scattering region (transverse exchange field, exact; Anderson disorder in
+        MoS$_2$ SOC) (Section~\ref{sec:val-spin}). Still pending:
         \begin{itemize}[nosep]
           \item a real magnetic SP system (ferromagnetic or half-metallic 2D crystal) with
                 reference data;
           \item the SOC components $T_{\uparrow\uparrow}$, $T_{\downarrow\downarrow}$,
                 $T_{\uparrow\downarrow}$, $T_{\downarrow\uparrow}$ against an independent
                 spin-resolved NEGF code (e.g.\ TBtrans) on the same Hamiltonian;
-          \item the sensitivity of the SOC split to the position of the lead interface
-                (lead supercell, scattering-region length); with \code{modes} it should
-                not depend on it;
-          \item physical spin flip from scattering rather than from the lead modes: SOC
-                ribbons with defects or disorder, or a Rashba term from an out-of-plane
-                field;
+          \item spin flip from a Rashba term (out-of-plane field), which needs a Rashba
+                term in the model;
           \item spin-resolved currents beyond the rigid band, once a bias-dependent
-                potential is implemented.
+                potential is implemented (\code{add\_potential} is the building block).
         \end{itemize}
   \item \textbf{Nanotubes:} roll the 2D sheet along a chiral vector $\mathbf{C}_h=(n,m)$
         with periodic boundary conditions, neglecting curvature corrections to the
         hoppings.
   \item \textbf{3D crystals and slabs:} at present only systems with two periodic
         directions are supported.
-  \item \textbf{Scissors operator:} not applied.
+  \item \textbf{Scissors operator:} recorded but not applied, by design (it is a gap
+        correction for the optical and excitonic properties computed by \wtb{}).
 \end{itemize}
 
 %=====================================================================

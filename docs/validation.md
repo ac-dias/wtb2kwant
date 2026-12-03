@@ -123,21 +123,21 @@ The non-orthogonal path is validated with an extended-Hückel model of monolayer
 
 ## Spin-polarized and spin-orbit models {#spin-models}
 
-`tests/validate_spin.py` (about 28 min on 12 cores) writes `tests/results/spin/REPORT.md`. The MoS₂ data ship with the repository; the FHI-aims and CRYSTAL data are large and are read from `$WTB2KWANT_INTERFACES_TEST` (the sections are skipped if they are missing).
+`tests/validate_spin.py` (about 40 min on 12 cores) writes `tests/results/spin/REPORT.md`. All data sets ship with the repository. The FHI-aims and CRYSTAL files are reduced copies made by `tests/data/reduce_interface_data.py` (graphene: entries with $|H|>10^{-5}$ eV or $|S|>10^{-6}$ and 9 of the 81 $k$ points per spin; h-BN: $|H|>10^{-4}$ eV or $|S|>10^{-5}$, and only the lattice and atoms of the CRYSTAL `.out`). To run on the original files, point `WTB2KWANT_INTERFACES_TEST` to them.
 
 **Bands**
 
--   **Graphene SP, FHI-aims** (56 spin-orbitals, tier basis): the bands of each spin block agree with the FHI-aims `band1xxx.out` (up) and `band2xxx.out` (down) at the 81 mesh points to $8\times10^{-6}$ eV in $E-E_F\in[-20,10]$ eV, limited by the 5 decimals of the FHI-aims output ([Figure 7](#fig-graphene-sp)). Up and down are identical, and the Dirac point sits at $E_F$.
+-   **Graphene SP, FHI-aims** (56 spin-orbitals, tier basis): the bands of each spin block agree with the FHI-aims `band1xxx.out` (up) and `band2xxx.out` (down) at the 9 $k$ points of the reduced data to $7\times10^{-5}$ eV in $E-E_F\in[-20,10]$ eV ([Figure 7](#fig-graphene-sp)). The deviation comes from the cut of the reduced data; the full file agrees to $8\times10^{-6}$ eV, the 5 decimals of the FHI-aims output. Up and down are identical, and the Dirac point sits at $E_F$, with a gap of $4\times10^{-4}$ eV opened by the cut.
 
 -   **MoS₂ SOC, YAeHMOP** (34 spin-orbitals, up-down coupling up to 0.10 eV): $7\times10^{-6}$ eV in VBM$-6$…VBM$+4$ eV; the gap (2.268108 eV) and the SOC splitting of the top valence band at K (165.011 meV) are reproduced ([Figure 8](#fig-mos2-soc)). The data set in `tests/data/mos2_yaehmop_soc` is a sparse copy (entries with $|H|>10^{-8}$ eV or $|S|>10^{-9}$), which changes the bands by less than $10^{-7}$ eV in that window.
 
 -   **h-BN SP, CRYSTAL:** `wtb2kwant` reproduces a direct Fourier sum of the `.ham` to $3\times10^{-12}$ eV, but the file itself is defective: $H(\mathbf R)\neq
-            H(-\mathbf R)^\dagger$ by up to 37 eV, one $\mathbf R$ has no $-\mathbf R$ partner, and the bands are metallic, whereas h-BN is an insulator. The problem lies in the CRYSTAL interface of WanTiBEXOS; this data set cannot serve as a reference until it is fixed.
+            H(-\mathbf R)^\dagger$ by up to 37 eV, one $\mathbf R$ of the full file has no $-\mathbf R$ partner, and the bands are metallic, whereas h-BN is an insulator. The problem lies in the CRYSTAL interface of WanTiBEXOS; this data set cannot serve as a reference until it is fixed.
 
 <a id="fig-graphene-sp"></a>
 <figure markdown="span">
   ![Figure 7](figures/graphene_sp_bands_vs_aims.png)
-  <figcaption markdown="1">**Figure 7.** Graphene SP from FHI-aims. Left: bands of the converted model. Right: deviation from the FHI-aims eigenvalues at the 81 mesh points, both spins.</figcaption>
+  <figcaption markdown="1">**Figure 7.** Graphene SP from FHI-aims. Left: bands of the converted model. Right: deviation from the FHI-aims eigenvalues at the 9 $k$ points of the reduced data, both spins.</figcaption>
 </figure>
 
 <a id="fig-mos2-soc"></a>
@@ -148,13 +148,17 @@ The non-orthogonal path is validated with an extended-Hückel model of monolayer
 
 **Spin-resolved transport.** All ribbons are perfect, so each spin channel can be compared with the band structure (`spin_channel_count`).
 
--   **Synthetic ferromagnet** (exact test): the YAeHMOP MoS₂ NP model doubled with an exchange splitting, $H_{\uparrow,\downarrow} = H \mp \Delta S$ with $\Delta=0.3$ eV. Then $T_{\uparrow\uparrow}(E)=T_\text{NP}(E+\Delta)$ and $T_{\downarrow\downarrow}(E)=T_\text{NP}(E-\Delta)$: both hold to $10^{-11}$ on 81 energies, the spin-flip terms are $10^{-24}$, and $T_{\uparrow\uparrow}$, $T_{\downarrow\downarrow}$ equal the spin channel counts to $10^{-11}$ ([Figure 9](#fig-sp-magnetic)).
+-   **Synthetic ferromagnet** (exact test): the YAeHMOP MoS₂ NP model doubled with an exchange splitting, $H_{\uparrow,\downarrow} = H \mp \Delta S$ with $\Delta=0.3$ eV. Then $T_{\uparrow\uparrow}(E)=T_\text{NP}(E+\Delta)$ and $T_{\downarrow\downarrow}(E)=T_\text{NP}(E-\Delta)$: both hold to $10^{-11}$ on 81 energies, the spin-flip terms are $10^{-15}$, and $T_{\uparrow\uparrow}$, $T_{\downarrow\downarrow}$ equal the spin channel counts to $10^{-11}$ ([Figure 9](#fig-sp-magnetic)).
 
 -   **Graphene SP:** $T_{\uparrow\uparrow}=T_{\downarrow\downarrow}=T/2$ equals half the channel count to $6\times10^{-12}$.
 
 -   **Independent check of the SP channels** with Kwant’s own route, the projection `conservation` ($S_z$ conservation law in the leads; each component from the `transmission` of Kwant’s `smatrix` between spin blocks): it agrees with `modes` to $6\times10^{-12}$ (synthetic ferromagnet) and $1.3\times10^{-11}$ (graphene SP), and with the exact $T_\text{NP}(E\pm\Delta)$ to $7\times10^{-12}$.
 
--   **MoS₂ SOC** (12 Å ribbons): $T$ equals the channel count to $10^{-11}$. With `modes` (the default) the four components are non-negative and add up to $T$ to $10^{-14}$. Near $E_F$ and in the conduction band the spin is almost conserved (median spin flip $1.5\times10^{-3}\,T$ zigzag, $6\times10^{-3}\,T$ armchair); at a few valence-band energies, band crossings where the SOC mixes even and odd orbitals, it reaches $0.22\,T$ (zigzag). There the interface projections become unstable: `sym` components go down to $-0.39$ and `block` ones add up to $T+4.7$, which is why `modes` is the default. With `modes` the transmission collected in each spin, $T_{\uparrow\uparrow}+T_{\uparrow\downarrow}$ and $T_{\downarrow\downarrow}+T_{\downarrow\uparrow}$, equals the spin-weighted channel counts $N_\sigma$ of the bands to 0.002 at every energy, since both measure the spin of the lead modes ([Figure 10](#fig-mos2-soc-iv), left and centre).
+-   **MoS₂ SOC** (12 Å ribbons): $T$ equals the channel count to $10^{-11}$. With `modes` (the default) the four components are non-negative and add up to $T$ to $10^{-14}$. Near $E_F$ and in the conduction band the spin is almost conserved (median spin flip $1.6\times10^{-3}\,T$ zigzag, $6\times10^{-3}\,T$ armchair); at a few valence-band energies, band crossings where the SOC mixes even and odd orbitals, it reaches $0.23\,T$ (zigzag). There the interface projections become unstable: `sym` components go down to $-0.39$ and `block` ones add up to $T+4.7$, which is why `modes` is the default. With `modes` the transmission collected in each spin, $T_{\uparrow\uparrow}+T_{\uparrow\downarrow}$ and $T_{\downarrow\downarrow}+T_{\downarrow\uparrow}$, equals the spin-weighted channel counts $N_\sigma$ of the bands to 0.002 at every energy, since both measure the spin of the lead modes ([Figure 10](#fig-mos2-soc-iv), left and centre). With $\ell_c=0$ (full average) the armchair ribbon shows a spurious spin flip of up to $0.49\,T$ in the conduction band, from the slow precession of nearly degenerate opposite-spin pairs; with $\ell_c=1000$ Å the largest spin flip is $0.016\,T$, the same as `modes-local`.
+
+-   **Dependence on the lead interface:** for perfect ribbons, the scattering region grown from 1 to 3 lead cells and the lead supercell from $N_0$ to $N_0+2$. For MoS₂ SOC, `modes` changes by at most $2\times10^{-6}$, `modes-local` by $2\times10^{-3}$ and `sym` by $10^{-2}$. In a strong-SOC test model (the MoS₂ SOC Hamiltonian with $S$ dropped, spin flip up to 2), `modes` with $\ell_c=0$ changes only by rounding, `modes` with $\ell_c=1000$ Å by $10^{-2}$ (pairs kept coherent, whose spin turns by $\Delta k\,\Delta L$), and `modes-local` and `sym` by up to 0.3.
+
+-   **Spin flip created in the scattering region:** a transverse exchange field $b\,\sigma_x$ ($b=0.15$ eV) on the region of an SP ribbon, with pure-spin leads (`add_onsite`). Without exchange in the leads the result is exact, $t_{\uparrow\uparrow}=(t_++t_-)/2$ and $t_{\downarrow\uparrow}=(t_+-t_-)/2$ with $t_\pm$ from the NP model with $\pm b$: `modes` agrees with it to $2\times10^{-12}$, and `modes`, `modes-local` and `conservation` agree with each other to $6\times10^{-12}$, also with exchange $\Delta=0.3$ eV in the leads. Anderson disorder on MoS₂ SOC (`add_potential`, up to $w=1$ eV, 6 realizations) keeps the spin flip near $E_F$ at $10^{-3}$ of $T$, since the Ising-type SOC conserves $S_z$; in the valence band it grows from 2% to 4% of $T$.
 
 -   **$I$–$V$:** `run_iv` resolves the current by spin; the four components add up to the total current exactly, and with $\mu_0$ at the Fermi level of each neutral ribbon (1.26 eV (zigzag) and 1.06 eV (armchair) below the bulk mid-gap level, near the top of the valence band) the spin-flip currents stay below 3% of the total up to 3 V ([Figure 10](#fig-mos2-soc-iv), right).
 
@@ -170,13 +174,35 @@ The non-orthogonal path is validated with an extended-Hückel model of monolayer
   <figcaption markdown="1">**Figure 10.** Output `iv_ribbons_spin.png` of `run_iv` for MoS₂ with SOC, 12 Å zigzag (top) and armchair (bottom) ribbons, projection `modes`: spin-conserving transmission $T_{\uparrow\uparrow}$, $T_{\downarrow\downarrow}$ with the total and the spin channel counts of the bands (left), spin-flip transmission $T_{\uparrow\downarrow}$, $T_{\downarrow\uparrow}$ on its own scale (centre), and the spin-resolved Landauer current at 300 K (right).</figcaption>
 </figure>
 
+## Infinite sheet {#sheet}
+
+Transport through the infinite MoS₂ monolayer ([Infinite sheet](script.md#sheet)), Wannier90 model, cutoff $10^{-5}$ eV, scattering region 30 Å long (`tests/validate_sheet.py`, report in `tests/results/sheet/`):
+
+-   **Geometry:** along zigzag, $\mathbf b=\mathbf a_1+2\mathbf a_2$ ($\lvert\mathbf b\rvert=5.48$ Å) and lead supercell $N=15$; along armchair, $\mathbf b=\mathbf a_1$ ($\lvert\mathbf b\rvert=3.17$ Å) and $N=8$.
+-   **$T(E,k_\perp)$ against the bands:** on 121 energies in $[-3,3]$ eV and 48 transverse momenta, Kwant agrees with the number of bulk bands with positive velocity (`sheet_channel_count`) to $3\times10^{-10}$ in both directions ([Figure 11](#fig-sheet-tek)). The band count needs a dense line along the transport: with 2001 points it missed small pockets near band extrema and differed by 1–2 channels at a few energies; the default is 20001.
+-   **Transverse convergence:** 48 momenta reproduce $G/W$ of a 400-point grid to 0.2 (zigzag) and 0.4 (armchair) $e^2/h$ per nm, the largest errors at the van Hove peaks.
+-   **Sheet against ribbons:** $G=0$ in $[-0.05,+1.68]$ eV, the bulk gap, while the 20 Å ribbons conduct inside it through edge states; in the bands the sheet conducts more per width than the ribbons, and it is nearly isotropic (largest $\lvert G/W_{zz}-G/W_{ac}\rvert$ = 0.67 $e^2/h$ per nm, in the valence band below −1.2 eV; [Figure 12](#fig-sheet-ribbons)).
+
+<a id="fig-sheet-tek"></a>
+<figure markdown="span">
+  ![Figure 11](figures/mos2_sheet_T_E_k.png)
+  <figcaption markdown="1">**Figure 11.** Infinite MoS₂ sheet: $T(E,k_\perp)$ for transport along zigzag (left) and armchair (right), 48 transverse momenta. $k_\perp$ is the phase per transverse period $\mathbf b$.</figcaption>
+</figure>
+
+<a id="fig-sheet-ribbons"></a>
+<figure markdown="span">
+  ![Figure 12](figures/mos2_sheet_vs_ribbons.png){ width="75%" }
+  <figcaption markdown="1">**Figure 12.** Conductance per width of the infinite sheet (lines: band count on 400 transverse momenta; circles: Kwant on 48) and of 20 Å ribbons (dashed, $T$ divided by the nominal width), per spin.</figcaption>
+</figure>
+
 ## Running the tests
 
 ```bash
-python -m pytest -q                         # fast regression tests (~2 min)
+python -m pytest -q                         # fast regression tests (~7 min)
 python tests/validate_mos2_np.py            # Wannier90 MoS2, full report (~13 min)
 python tests/validate_mos2_yaehmop_np.py    # non-orthogonal MoS2 (~3 min)
-python tests/validate_spin.py               # SP and SOC (~20 min)
+python tests/validate_spin.py               # SP and SOC (~40 min)
+python tests/validate_sheet.py              # infinite sheet (~22 min)
 ```
 
 `validate_mos2_yaehmop_np.py` (non-orthogonal, about 3 min) uses `tests/data/mos2_yaehmop_np` (override with `WTB2KWANT_MOS2_YAEHMOP_DIR`). The Wannier scripts use the MoS₂ data set that ships with the repository in `tests/data/mos2_np/` (`tb_hr.dat`, `wannier90.wout`, `wannier90.win` and the Wannier90 band-structure files). To use another data set, set the environment variable `WTB2KWANT_MOS2_DIR`. The validation script accepts `--quick` (no transmission in the example and no $I$–$V$, about 5 min) and `--skip-iv`. The full run takes about 13 min on 12 cores.

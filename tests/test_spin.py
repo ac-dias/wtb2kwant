@@ -225,3 +225,151 @@ def test_spin_channel_count(tmp_path):
         n = ks.spin_channel_count(rib, E, nk=2001)
         assert np.allclose(n["up"] + n["dn"], ks.channel_count(rib, E, nk=2001))
         assert np.allclose(n["up"], [2, 1], atol=0.01)       # spin quase conservado ali
+
+
+def _np_model():
+    ham = read_wtb_ham(f"{DNP}/huckel-NP.dat")
+    return from_wtb_ham(ham, basis=read_basis(f"{DNP}/basis_set-NP"), cutoff=3e-3,
+                        s_cutoff=3e-4, efermi=-0.05)
+
+
+def _transverse_field(km, b):
+    """Campo de troca transversal b sigma_x em cada site (pareia o i-ésimo up com o i-ésimo dn)."""
+    spins = km.orbital_spins()
+
+    def term(site):
+        sp = spins[site.family.name]
+        up, dn = np.flatnonzero(sp > 0), np.flatnonzero(sp < 0)
+        M = np.zeros((len(sp), len(sp)))
+        M[up, dn] = M[dn, up] = b
+        return M
+    return term
+
+
+@needs_np
+def test_add_potential_rigid_shift(tmp_path):
+    """add_potential com V constante na região isolada (base não ortogonal): H -> H + V S,
+    autovalores deslocados de V; S não muda."""
+    pytest.importorskip("kwant")
+    km = _load(_np_model(), tmp_path / "km_pot.py", "km_pot")
+    syst = km.make_two_terminal("zigzag", 8.0, 12.0)
+    syst.leads = []
+
+    def hs(b):
+        f = b.finalized()
+        H0 = f.hamiltonian_submatrix(params=dict(E=0.0))
+        return H0, np.eye(len(H0)) + H0 - f.hamiltonian_submatrix(params=dict(E=1.0))
+
+    from scipy.linalg import eigh
+    H, S = hs(syst)
+    e0 = eigh(H, S, eigvals_only=True)
+    km.add_potential(syst, lambda s: 0.37)
+    H2, S2 = hs(syst)
+    assert np.abs(S2 - S).max() < 1e-12
+    assert np.abs(eigh(H2, S2, eigvals_only=True) - e0 - 0.37).max() < 1e-9
+
+
+@needs_np
+def test_spin_flip_from_scattering(tmp_path):
+    """Spin-flip criado na região de espalhamento (campo transversal b sigma_x), com leads de spin
+    puro. Delta = 0: |+-x> desacoplam, t_up,up = (t+ + t-)/2 e t_dn,up = (t+ - t-)/2, com t+-
+    do modelo NP com +-b na região (exato). As rotas modes, modes-local e conservation coincidem
+    com o exato; com Delta != 0 (ferromagneto) modes = conservation."""
+    pytest.importorskip("kwant")
+    import kwant
+    mnp = _np_model()
+    knp = _load(mnp, tmp_path / "km_np3.py", "km_np3")
+    b, E = 0.15, np.array([-1.2, -0.4, 0.9])
+    for delta in (0.0, 0.3):
+        ksp = _load(_magnetic_sp(mnp, delta), tmp_path / f"km_f{delta}.py", f"km_f{int(10 * delta)}")
+        sm = ksp.add_onsite(ksp.make_two_terminal("zigzag", 8.0, 12.0), _transverse_field(ksp, b))
+        sc = ksp.add_onsite(ksp.make_two_terminal("zigzag", 8.0, 12.0, spin_conservation=True),
+                            _transverse_field(ksp, b))
+        r = {p: ksp.spin_conductance(sm.finalized(), E, nproc=3, projection=p)
+             for p in ("modes", "modes-local")}
+        r["conservation"] = ksp.spin_conductance(sc.finalized(), E, nproc=3, projection="conservation")
+        for p in ("modes", "modes-local"):
+            for k in ("total",) + ksp.SPIN_KEYS:
+                assert np.allclose(r[p][k], r["conservation"][k], atol=1e-8), (delta, p, k)
+        assert r["modes"]["ud"].max() > 0.1                   # há spin-flip de verdade
+        if delta == 0.0:
+            ref_uu, ref_du = [], []
+            for e in E:
+                t = {}
+                for sg in (1, -1):
+                    s = knp.add_onsite(knp.make_two_terminal("zigzag", 8.0, 12.0),
+                                       lambda site, sg=sg: sg * b * np.eye(site.family.norbs))
+                    t[sg] = kwant.smatrix(s.finalized(), e, params=dict(E=e)).submatrix(1, 0)
+                ref_uu.append(np.linalg.norm((t[1] + t[-1]) / 2) ** 2)
+                ref_du.append(np.linalg.norm((t[1] - t[-1]) / 2) ** 2)
+            for k, ref in (("uu", ref_uu), ("dd", ref_uu), ("du", ref_du), ("ud", ref_du)):
+                assert np.allclose(r["modes"][k], ref, atol=1e-8), k
+
+
+@needs_soc
+@pytest.mark.parametrize("orthogonal", [False, True])
+def test_soc_modes_independent_of_lead_interface(tmp_path, orthogonal):
+    """SOC: as componentes de "modes" (precessão rápida em média ao longo do lead) não dependem
+    do comprimento da região nem da supercélula do lead (só a precessão mais lenta que o
+    comprimento de coerência, 1000 Å, deixa um resto ~1e-7). "modes-local" (spin na célula
+    vizinha) depende quando o spin-flip é forte: no modelo com S descartado (ortogonal, SOC
+    forte) a diferença é ~0,1."""
+    pytest.importorskip("kwant")
+    m = _soc_model(cutoff=3e-3, s_cutoff=3e-4, efermi=-0.05)
+    if orthogonal:
+        m.overlaps = None
+    km = _load(m, tmp_path / f"km_li{int(orthogonal)}.py", f"km_li{int(orthogonal)}")
+    E = [-3.5, -2.0, 1.0] if orthogonal else [-1.35, -1.25, -0.3]
+    N0 = km.min_supercell("zigzag", 8.0)
+    a = np.linalg.norm(np.dot(km.ribbon_period("zigzag"), km.PRIM_VECS))
+    res = {}
+    for N, nc in ((N0, 1), (N0, 3), (N0 + 1, 1)):
+        f = km.make_two_terminal("zigzag", 8.0, nc * N * a + 0.1, supercell=N).finalized()
+        res[N, nc] = {p: km.spin_conductance(f, E, nproc=3, projection=p)
+                      for p in ("modes", "modes-local")}
+    base = res[N0, 1]
+    assert np.all(base["modes"]["ud"] > 1e-3)
+    for key, r in res.items():
+        for k in km.SPIN_KEYS:
+            assert np.allclose(r["modes"][k], base["modes"][k], atol=1e-5), (key, k)
+    if orthogonal:
+        dl = max(np.abs(res[N0, 3]["modes-local"][k] - base["modes-local"][k]).max()
+                 for k in km.SPIN_KEYS)
+        assert dl > 0.01
+
+
+@needs_soc
+def test_soc_disorder_spin_flip(tmp_path):
+    """MoS2 SOC com desordem de Anderson (add_potential): componentes >= 0, soma = T, e perto do
+    E_F o spin-flip continua pequeno (o SOC tipo Ising conserva S_z; a desordem não depende do spin)."""
+    pytest.importorskip("kwant")
+    km = _load(_soc_model(cutoff=3e-3, s_cutoff=3e-4, efermi=-0.05), tmp_path / "km_dis.py", "km_dis")
+    rng = np.random.default_rng(1)
+    syst = km.make_two_terminal("zigzag", 8.0, 30.0)
+    v = {s: rng.uniform(-0.5, 0.5) for s in syst.sites()}
+    km.add_potential(syst, lambda s: v[s])
+    E = [-1.25, -0.3, 1.2]
+    r = km.spin_conductance(syst.finalized(), E, nproc=3)
+    nch = km.channel_count(km.make_ribbon("zigzag", 8.0), E)
+    assert np.all(r["total"] < nch - 0.05)                     # a desordem espalha
+    assert all(np.all(r[k] >= -1e-10) for k in km.SPIN_KEYS)
+    assert np.allclose(r["mix"], 0, atol=1e-10)
+    assert np.all((r["ud"] + r["du"])[1:] < 0.01 * r["total"][1:])
+
+
+@needs_soc
+def test_soc_armchair_near_degenerate_pairs(tmp_path):
+    """Fita armchair de MoS2 SOC, banda de condução: pares de modos de spin oposto quase
+    degenerados (precessão em microns, spins dos modos de Bloch misturados). "modes" os mantém
+    coerentes (comprimento de coerência 1000 Å) e o spin-flip fica pequeno, como em "modes-local";
+    sem comprimento de coerência (só k iguais), a média conta a precessão lenta como spin-flip."""
+    pytest.importorskip("kwant")
+    km = _load(_soc_model(cutoff=1e-3, s_cutoff=1e-4, efermi=-0.05), tmp_path / "km_arm.py", "km_arm")
+    f = km.make_two_terminal("armchair", 12.0, 20.0).finalized()
+    E = [1.5, 1.6]
+    rm = km.spin_conductance(f, E, nproc=2)
+    rl = km.spin_conductance(f, E, nproc=2, projection="modes-local")
+    r0 = km.spin_conductance(f, E, nproc=2, coherence_length=0)
+    fm, fl, f0 = ((r["ud"] + r["du"]) / r["total"] for r in (rm, rl, r0))
+    assert np.all(fm < 0.02) and np.allclose(fm, fl, atol=0.01)
+    assert np.all(f0 > 0.1)

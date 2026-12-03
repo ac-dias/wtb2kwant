@@ -1,0 +1,36 @@
+ Trecho da saída do CRYSTAL (rede e átomos), extraído por reduce_interface_data.py
+ MoS2                                                                            
+ CRYSTAL - PROPERTIES - TYPE OF CALCULATION :  UNRESTRICTED OPEN SHELL
+ *******************************************************************************
+ SPIN POLARIZED SYSTEM: SUMMED SPIN DENSITY    0.00000000
+
+ KOHN-SHAM HAMILTONIAN
+
+ (EXCHANGE)[CORRELATION] FUNCTIONAL:(WU-COHEN GGA)[LEE-YANG-PARR]
+
+
+ HYBRID EXCHANGE - PERCENTAGE OF FOCK EXCHANGE    16.0000
+
+ SPIN POLARIZED DFT SELECTED
+
+ DIRECT LATTICE VECTOR COMPONENTS (ANGSTROM)
+         2.17831   -1.25765    0.00000
+        -0.00000    2.51529   -0.00000
+         0.00000   -0.00000   20.00006
+
+ LATTICE PARAMETERS  (ANGSTROM AND DEGREES) - PRIMITIVE CELL
+       A          B          C         ALPHA      BETA     GAMMA        VOLUME
+    2.51530    2.51529   20.00006     90.0000   90.0000  120.0000     109.58215
+ *******************************************************************************
+ N. OF ATOMS PER CELL         2 COULOMB OVERLAP TOL          (T1) 10**   -6
+ NUMBER OF SHELLS             8 COULOMB PENETRATION TOL      (T2) 10**   -6
+ NUMBER OF AO                28 EXCHANGE OVERLAP TOL         (T3) 10**   -6
+ N. OF ELECTRONS PER CELL    12 EXCHANGE PSEUDO OVP (F(G))   (T4) 10**   -6
+ CORE ELECTRONS PER CELL      4 EXCHANGE PSEUDO OVP (P(G))   (T5) 10**  -12
+ N. OF SYMMETRY OPERATORS     1 POLE ORDER IN MONO ZONE                   4
+ *******************************************************************************
+   ATOM N.AT.  SHELL    X(A)      Y(A)      Z(A)      EXAD       N.ELECT.
+ *******************************************************************************
+    1    5 B     4    -1.452     0.000    -9.789   8.000E-01       4.300
+    2    7 N     4    -0.726    -1.258    -9.789   8.000E-01       7.700
+ *******************************************************************************

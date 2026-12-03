@@ -33,7 +33,7 @@ This is a diagonal gauge transformation of $H(\mathbf{k})$, so the eigenvalues a
 
 -   **Energy reference:** with `SHIFT_TO_FERMI = True` (the default in the script), $E_F$ is subtracted from the on-site blocks, so all energies are relative to the DFT Fermi level of the bulk crystal.
 
--   **Scissors operator:** it is recorded in the script (`SCISSORS`) but *not* applied.
+-   **Scissors operator:** it is recorded in the script (`SCISSORS`) and deliberately *not* applied: it is a gap correction for the optical and excitonic properties computed by WanTiBEXOS, not part of the transport model.
 
 ## Kwant representation
 

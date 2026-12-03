@@ -60,6 +60,8 @@ tb-*.ham  + .basis or structure file   ─┴─▶  wtb2kwant  ─▶  kwant_mo
 
     -   2D crystals, nanoribbons, two-terminal transmission and Landauer $I$–$V$;
 
+    -   transport through the infinite sheet, periodic in the transverse direction, with the conductance per width ([Infinite sheet](script.md#sheet));
+
     -   NP, SP and SOC, with spin-resolved transmission and current for SP and SOC (validated against FHI-aims and YAeHMOP, [Spin-polarized and spin-orbit models](validation.md#spin-models)).
 
 -   Planned: nanotubes and 3D crystals ([Roadmap](roadmap.md)).

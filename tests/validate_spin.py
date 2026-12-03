@@ -6,9 +6,9 @@ Gera relatório e figuras em tests/results/spin/.
 Dados:
   - MoS2 SOC (YAeHMOP): tests/data/mos2_yaehmop_soc (no repo).
   - MoS2 NP (YAeHMOP): tests/data/mos2_yaehmop_np (no repo), para o SP magnético sintético.
-  - Grafeno SP (FHI-aims) e h-BN SP (CRYSTAL): fora do repo (arquivos grandes), em
-    $WTB2KWANT_INTERFACES_TEST (padrão: ~/work/development/wantibexos-files/interfaces_wtb/test);
-    as seções são puladas se os dados não existirem.
+  - Grafeno SP (FHI-aims) e h-BN SP (CRYSTAL): versões reduzidas no repo
+    (tests/data/graphene_aims_sp, tests/data/hbn_crystal_sp; ver tests/data/reduce_interface_data.py).
+    Para usar os originais completos: $WTB2KWANT_INTERFACES_TEST (diretório dos testes das interfaces).
 
 Uso:  python tests/validate_spin.py [--skip-iv]       (~10 min com 12 núcleos)
 """
@@ -42,10 +42,13 @@ OUT = os.path.join(HERE, "results", "spin")
 os.makedirs(OUT, exist_ok=True)
 DSOC = os.environ.get("WTB2KWANT_MOS2_SOC_DIR", os.path.join(HERE, "data", "mos2_yaehmop_soc"))
 DNP = os.environ.get("WTB2KWANT_MOS2_YAEHMOP_DIR", os.path.join(HERE, "data", "mos2_yaehmop_np"))
-DINT = os.environ.get("WTB2KWANT_INTERFACES_TEST", os.path.expanduser(
-    "~/work/development/wantibexos-files/interfaces_wtb/test"))
-DAIMS = os.path.join(DINT, "aims", "graphene-sp")
-DCRY = os.path.join(DINT, "crystal", "sp")
+DINT = os.environ.get("WTB2KWANT_INTERFACES_TEST")
+if DINT:                                          # originais completos, fora do repo
+    DAIMS = os.path.join(DINT, "aims", "graphene-sp")
+    DCRY = os.path.join(DINT, "crystal", "sp")
+else:                                             # versões reduzidas, no repo
+    DAIMS = os.path.join(HERE, "data", "graphene_aims_sp")
+    DCRY = os.path.join(HERE, "data", "hbn_crystal_sp")
 
 rep = []
 w = rep.append
@@ -105,8 +108,11 @@ w("")
 w("Convenção do transporte resolvido em spin: T_σ'σ, com σ = spin injetado no lead 0 e")
 w("σ' = spin coletado no lead 1 (`uu`, `ud` = entra ↓ e sai ↑, `du`, `dd`). Padrão (`modes`):")
 w("spin dos modos propagantes dos leads, T_σ'σ = Tr[t† W₁^σ' t W₀^σ], com t da matriz S e W^σ o")
-w("peso de spin dos modos. Para comparação: NEGF com Γ projetado nos orbitais da interface,")
-w("Γ^σ = {P_σ, Γ}/2 (`sym`) ou P_σ Γ P_σ (`block`). Com spin conservado (SP) as três coincidem.")
+w("peso de spin dos modos, com a precessão rápida em média ao longo do lead: sem as coerências entre")
+w("modos cuja precessão relativa 2π/|Δk| é mais curta que o comprimento de coerência ℓ_c = 1000 Å, e")
+w("com a sobreposição de Bloch S(k) do lead. `modes-local`: o mesmo peso medido na célula do lead")
+w("vizinha à região, com as coerências. Para comparação: NEGF com Γ projetado nos orbitais da")
+w("interface, Γ^σ = {P_σ, Γ}/2 (`sym`) ou P_σ Γ P_σ (`block`). Com spin conservado (SP) todas coincidem.")
 w("")
 
 # ====================================================================== 1. aims SP
@@ -126,9 +132,11 @@ if os.path.isdir(DAIMS):
         return np.array(ks), np.array(ev)
 
     w(f"Dados: `{rel(DAIMS)}` (`fhi_tb.ham` + `geometry.in`); referência: `band1xxx.out` (spin ↑) e "
-      "`band2xxx.out` (spin ↓) do FHI-aims, nos 81 pontos k da malha 9×9 usada pela interface.")
+      f"`band2xxx.out` (spin ↓) do FHI-aims, em {len(aims_bands('1')[0])} pontos k da malha 9×9 usada "
+      "pela interface" + ("." if DINT else " (dados reduzidos do repo: entradas com |H| > 1e-5 eV "
+                          "ou |S| > 1e-6 e 9 dos 81 pontos k)."))
     w(f"Modelo: {ham.nbasis} spin-orbitais, {len(mg.sites)} sites com "
-      f"{len(mg.sites[0].orbitals)} orbitais (base tier do FHI-aims, 28 por spin e por átomo); "
+      f"{len(mg.sites[0].orbitals)} orbitais (base tier do FHI-aims, 14 por spin e por átomo); "
       f"acoplamento ↑↓ máximo em H e S: {updn_coupling(mg):.1e}.")
     w("")
     w("| spin | bandas DFT | desvio constante (= E_F) | máx. desvio, E−E_F ∈ [−20, 10] eV | máx. desvio, todas |")
@@ -170,7 +178,7 @@ if os.path.isdir(DAIMS):
     a2.plot(ref.ravel() + 5.0096, (E - ref).ravel() * 1e3, "x", ms=3, color="C0", label="spin down")
     a2.set_xlim(-25, 15); a2.set_ylim(-0.05, 0.05)
     a2.set_xlabel(r"$E_{DFT} - E_F$ (eV)"); a2.set_ylabel("wtb2kwant − FHI-aims (meV)")
-    a2.set_title("deviation at the 81 mesh k points"); a2.legend(fontsize=8)
+    a2.set_title(f"deviation at {len(ks)} mesh k points"); a2.legend(fontsize=8)
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "graphene_sp_bands_vs_aims.png"), dpi=150)
     plt.close(fig)
     w("")
@@ -401,10 +409,12 @@ res_soc = {}
 for kind in ("zigzag", "armchair"):
     syst = ksoc.make_two_terminal(kind, WS, 20.0).finalized()
     rm = ksoc.spin_conductance(syst, Es)
+    rl = ksoc.spin_conductance(syst, Es, projection="modes-local")
+    r0 = ksoc.spin_conductance(syst, Es, coherence_length=0)
     rs = ksoc.spin_conductance(syst, Es, projection="sym")
     rb = ksoc.spin_conductance(syst, Es, projection="block")
     rib = ksoc.make_ribbon(kind, WS)
-    res_soc[kind] = dict(modes=rm, sym=rs, block=rb, nch=ksoc.channel_count(rib, Es),
+    res_soc[kind] = dict(modes=rm, local=rl, nocoh=r0, sym=rs, block=rb, nch=ksoc.channel_count(rib, Es),
                          nsp=ksoc.spin_channel_count(rib, Es))
 w(f"Fitas W = {WS:g} Å (cutoff 1e-3 eV em H, 1e-4 em S), {len(Es)} energias em [−2, 2] eV.")
 w("")
@@ -413,12 +423,13 @@ w("| fita | projeção | máx. \\|T − ΣT_σ'σ\\| | componente mínima | máx
 w("|---|---|---|---|---|---|---|")
 for kind, d in res_soc.items():
     nz = d["modes"]["total"] > 0.5
-    for proj in ("modes", "sym", "block"):
+    for proj in ("modes", "nocoh", "local", "sym", "block"):
         r = d[proj]
         flip = (np.abs(r["ud"]) + np.abs(r["du"]))[nz] / r["total"][nz]
         cmin = min(r[k][nz].min() for k in ("uu", "ud", "du", "dd"))
         dn = np.abs(d["nsp"]["up"] - (r["uu"] + r["ud"]))[nz].max()
-        w(f"| {kind} | `{proj}` | {np.abs(r['mix']).max():.1e} | {cmin:+.3f} | {flip.max():.3f} | "
+        lab = {"local": "`modes-local`", "nocoh": "`modes`, ℓ_c = 0"}.get(proj, f"`{proj}`")
+        w(f"| {kind} | {lab} | {np.abs(r['mix']).max():.1e} | {cmin:+.3f} | {flip.max():.3f} | "
           f"{np.median(flip):.1e} | {dn:.3f} |")
 w("")
 w(f"T total = canais das bandas em todas as energias (máx. desvio "
@@ -442,6 +453,11 @@ w("- `modes` mede o spin nos modos propagantes dos leads, a mesma grandeza dos c
 w("- Perto de E_F e na banda de condução o spin é quase conservado, como esperado para o MoS2, "
   "em que o SOC dominante (tipo Ising) conserva S_z. O spin-flip só cresce em cruzamentos de "
   "bandas da valência em que o SOC mistura orbitais pares e ímpares.")
+w("- `modes` com ℓ_c = 0 (média completa, só k iguais coerentes) mostra por que há um comprimento "
+  "de coerência: na banda de condução da fita armchair os dois spins formam pares quase "
+  "degenerados (|Δk| ~ 1e-4–1e-3 por célula, precessão em microns) cujos modos de Bloch têm spin "
+  "misturado; a média completa conta essa precessão lenta como spin-flip (até ~0,5 T), embora um "
+  "spin puro injetado continue puro na escala do dispositivo.")
 w("- `sym` e `block` projetam o spin nos orbitais da interface, onde Γ inclui o acoplamento "
   "lead-região, que mistura os spins. Nesses cruzamentos as componentes ficam instáveis: "
   "negativas com `sym` e com soma muito maior que T com `block` (colunas acima). Ficam só "
@@ -476,9 +492,219 @@ w("")
 w("![MoS2 SOC spin](mos2_soc_spin_transmission.png)")
 w("")
 
-# ---- 4d. I-V
+# ---- 4d. sensibilidade à interface do lead
+w("### 4d. Separação por spin com SOC: dependência da interface do lead")
+w("")
+w("Com SOC, modos com k diferentes podem ter spins não ortogonais: o spin de uma superposição "
+  "precessa ao longo do lead, e as componentes medidas num ponto (`modes-local`, `sym`, `block`) "
+  "dependem de onde se mede. `modes` usa o spin médio ao longo do lead e não deveria depender "
+  "nem do comprimento da região de espalhamento nem da supercélula do lead. Fita perfeita; a "
+  "região cresce em células inteiras do lead (o Kwant completa a última célula).")
+w("")
+t0 = time.time()
+
+
+def sensitivity(km, kind, width, E, projs):
+    N0 = km.min_supercell(kind, width)
+    a = np.linalg.norm(np.dot(km.ribbon_period(kind), km.PRIM_VECS))
+    out = {}
+    for N, nc in ((N0, 1), (N0, 2), (N0, 3), (N0 + 1, 1), (N0 + 2, 1)):
+        f = km.make_two_terminal(kind, width, nc * N * a + 0.1, supercell=N).finalized()
+        out[N, nc] = {p: km.spin_conductance(f, E, **PROJ_KW[p]) for p in projs}
+    return N0, out
+
+
+def sens_rows(label, N0, out, projs):
+    base = out[N0, 1]
+    for p in projs:
+        dL = max(np.abs(out[N0, nc][p][k] - base[p][k]).max() for nc in (2, 3) for k in SK)
+        dN = max(np.abs(out[N, 1][p][k] - base[p][k]).max() for N in (N0 + 1, N0 + 2) for k in SK)
+        fl = (base[p]["ud"] + base[p]["du"]).max()
+        pl = f"`{p}`" if "," not in p else "`modes`, ℓ_c = 0"
+        w(f"| {label} | {pl} | {fl:.3f} | {dL:.1e} | {dN:.1e} |")
+
+
+SK = ksoc.SPIN_KEYS
+PROJS = ("modes", "modes, ℓ_c = 0", "modes-local", "sym")
+PROJ_KW = {"modes": dict(projection="modes"),
+           "modes, ℓ_c = 0": dict(projection="modes", coherence_length=0),
+           "modes-local": dict(projection="modes-local"), "sym": dict(projection="sym")}
+w("| sistema | projeção | máx. spin-flip | máx. variação com o comprimento (1→2, 3 células) | "
+  "máx. variação com a supercélula (N₀→N₀+1, N₀+2) |")
+w("|---|---|---|---|---|")
+sens = {}
+for kind in ("zigzag", "armchair"):
+    d = res_soc[kind]
+    fl = np.where(d["modes"]["total"] > 0.5, d["modes"]["ud"] + d["modes"]["du"], 0)
+    Esel = np.sort(Es[np.argsort(-fl)[:6]])
+    N0, out = sensitivity(ksoc, kind, WS, Esel, PROJS)
+    sens_rows(f"MoS2 SOC {kind} {WS:g} Å (N₀ = {N0}; 6 energias de maior spin-flip)", N0, out, PROJS)
+# modelo de teste com SOC forte: o mesmo H com S descartado (base ortogonal)
+mo = from_wtb_ham(hs, basis=bs, cutoff=3e-3, s_cutoff=3e-4, efermi=-0.05)
+mo.overlaps = None
+kort = load(mo, "kwant_model_soc_orth")
+Eo = np.round(np.arange(-14.0, 4.0001, 0.5), 6)
+N0o, outo = sensitivity(kort, "zigzag", 8.0, Eo, PROJS)
+sens_rows(f"teste: SOC com S descartado, zigzag 8 Å (N₀ = {N0o}; {len(Eo)} energias)", N0o, outo, PROJS)
+w("")
+w("- `modes` com ℓ_c = 0 (média completa) não depende da interface do lead: diferenças de "
+  "arredondamento, mesmo com spin-flip da ordem de 2. Com ℓ_c = 1000 Å sobra uma dependência "
+  "pequena e esperada: os pares com precessão um pouco mais longa que ℓ_c são mantidos coerentes, "
+  "e o spin deles gira ~Δk ΔL quando a interface se desloca ΔL (aqui ~20 Å), com |Δk| < 2π/ℓ_c. "
+  "No modelo de teste isso dá ~1e-2 (varredura: 0,35 com ℓ_c = 300 Å, 6e-4 com 3000 Å, < 1e-7 "
+  "com 1e4 Å); no MoS2, ≤ 2e-6. A métrica dos modos e o peso de spin usam a sobreposição de "
+  "Bloch S(k) do lead; com o S só da célula (truncado na borda) sobrava uma dependência de ~1e-3 "
+  "com a supercélula na base não ortogonal.")
+w("- `modes-local` e `sym` medem o spin num ponto e mudam com o comprimento e com a supercélula, "
+  "pouco no MoS2 real (spin-flip pequeno) e até ~0,3 no modelo de teste, 30 vezes mais que `modes`.")
+fig, ax = plt.subplots(figsize=(7, 4.2))
+bo = outo[N0o, 1]
+for (N, nc), mk in (((N0o, 1), "-"), ((N0o, 3), "--"), ((N0o + 2, 1), ":")):
+    ax.plot(Eo, outo[N, nc]["modes-local"]["ud"], mk, color="C1", lw=1.2,
+            label=f"modes-local, N = {N}, {nc} cell(s)")
+for (N, nc), mk in (((N0o, 1), "o"), ((N0o, 3), "x"), ((N0o + 2, 1), "+")):
+    ax.plot(Eo, outo[N, nc]["modes"]["ud"], mk, color="C2", ms=5, mfc="none",
+            label=f"modes, N = {N}, {nc} cell(s)")
+ax.set_xlabel(r"$E - E_F$ (eV)"); ax.set_ylabel(r"$T_{\uparrow\downarrow}$ ($e^2/h$)")
+ax.set_title("strong-SOC test model (S dropped), zigzag 8 Å: spin flip vs lead interface", fontsize=9)
+ax.legend(fontsize=7)
+fig.tight_layout(); fig.savefig(os.path.join(OUT, "soc_lead_interface_sensitivity.png"), dpi=150)
+plt.close(fig)
+w("")
+w("![sensibilidade](soc_lead_interface_sensitivity.png)")
+w(f"\nTempo: {time.time() - t0:.0f} s.")
+w("")
+
+# ---- 4e. spin-flip criado no espalhamento
+w("### 4e. Spin-flip criado na região de espalhamento")
+w("")
+t0 = time.time()
+
+
+def transverse_field(km, b):
+    spins = km.orbital_spins()
+
+    def term(site):
+        sp = spins[site.family.name]
+        up, dn = np.flatnonzero(sp > 0), np.flatnonzero(sp < 0)
+        M = np.zeros((len(sp), len(sp)))
+        M[up, dn] = M[dn, up] = b
+        return M
+    return term
+
+
+BX = 0.15
+Ef = np.round(np.arange(-2.0, 2.0001, 0.1), 6)
+w(f"**Campo de troca transversal** b σ_x (b = {BX} eV) em todos os sites da região (zigzag "
+  f"{Wm:g} Å, comprimento 15 Å), com leads de spin puro (`add_onsite`). Com Δ = 0 os estados "
+  "|±x⟩ desacoplam e o resultado é exato: t↑↑ = (t₊ + t₋)/2 e t↓↑ = (t₊ − t₋)/2, com t± do modelo "
+  "NP com ±b na região. Com Δ ≠ 0 (ferromagneto) não há fórmula fechada, mas a rota "
+  "`conservation` do Kwant continua exata (os leads conservam S_z; a região não).")
+w("")
+w("| caso | grandeza | máx. diferença |")
+w("|---|---|---|")
+import kwant  # noqa: E402
+fig, axs = plt.subplots(1, 2, figsize=(11, 4.2))
+for col, delta in enumerate((0.0, DELTA)):
+    kf = ksp if delta else load(magnetic_sp(mnp, 0.0), "kwant_model_sp0")
+    sm_ = kf.add_onsite(kf.make_two_terminal("zigzag", Wm, 15.0), transverse_field(kf, BX))
+    sc_ = kf.add_onsite(kf.make_two_terminal("zigzag", Wm, 15.0, spin_conservation=True),
+                        transverse_field(kf, BX))
+    rm_ = kf.spin_conductance(sm_.finalized(), Ef)
+    rl_ = kf.spin_conductance(sm_.finalized(), Ef, projection="modes-local")
+    rc_ = kf.spin_conductance(sc_.finalized(), Ef, projection="conservation")
+    lab = f"Δ = {delta:g} eV"
+    w(f"| {lab} | `modes` × `conservation` | "
+      f"{max(np.abs(rm_[k] - rc_[k]).max() for k in SK):.1e} |")
+    w(f"| {lab} | `modes-local` × `conservation` | "
+      f"{max(np.abs(rl_[k] - rc_[k]).max() for k in SK):.1e} |")
+    if delta == 0.0:
+        ruu, rdu = [], []
+        for e in Ef:
+            t = {}
+            for sg in (1, -1):
+                s_ = knp.add_onsite(knp.make_two_terminal("zigzag", Wm, 15.0),
+                                    lambda site, sg=sg: sg * BX * np.eye(site.family.norbs))
+                t[sg] = kwant.smatrix(s_.finalized(), e, params=dict(E=e)).submatrix(1, 0)
+            ruu.append(np.linalg.norm((t[1] + t[-1]) / 2) ** 2)
+            rdu.append(np.linalg.norm((t[1] - t[-1]) / 2) ** 2)
+        ruu, rdu = np.array(ruu), np.array(rdu)
+        w(f"| {lab} | `modes` × exato (T↑↑, T↓↓, T↑↓, T↓↑) | "
+          f"{max(np.abs(rm_['uu'] - ruu).max(), np.abs(rm_['dd'] - ruu).max(), np.abs(rm_['ud'] - rdu).max(), np.abs(rm_['du'] - rdu).max()):.1e} |")
+    ax = axs[col]
+    ax.plot(Ef, rm_["total"], color="0.7", lw=2.5, label="total")
+    ax.plot(Ef, rm_["uu"], color="C3", lw=1.2, label=r"$T_{\uparrow\uparrow}$")
+    ax.plot(Ef, rm_["dd"], "--", color="C0", lw=1.2, label=r"$T_{\downarrow\downarrow}$")
+    ax.plot(Ef, rm_["ud"], color="C2", lw=1.2, label=r"$T_{\uparrow\downarrow}$")
+    ax.plot(Ef, rm_["du"], "--", color="C1", lw=1.2, label=r"$T_{\downarrow\uparrow}$")
+    ax.plot(Ef, rc_["ud"], "o", ms=3, mfc="none", color="C2", label=r"$T_{\uparrow\downarrow}$, conservation")
+    if delta == 0.0:
+        ax.plot(Ef, rdu, "x", ms=4, color="k", label=r"exact $T_{\uparrow\downarrow}$")
+    ax.set_xlabel(r"$E - E_F$ (eV)"); ax.set_ylabel(r"$T$ ($e^2/h$)")
+    ax.set_title(f"MoS$_2$ zigzag {Wm:g} Å, Δ = {delta:g} eV, transverse field b = {BX} eV", fontsize=9)
+    ax.legend(fontsize=7)
+fig.tight_layout(); fig.savefig(os.path.join(OUT, "spin_flip_transverse_field.png"), dpi=150)
+plt.close(fig)
+w("")
+w("![campo transversal](spin_flip_transverse_field.png)")
+w("")
+
+# desordem no MoS2 SOC
+WD, LD, NREAL = 8.0, 30.0, 6
+kdis = load(from_wtb_ham(hs, basis=bs, cutoff=3e-3, s_cutoff=3e-4, efermi=-0.05), "kwant_model_soc_dis")
+Ed = np.round(np.arange(-2.0, 2.0001, 0.1), 6)
+dis = {}
+for wd in (0.0, 0.5, 1.0):
+    acc = []
+    for seed in range(NREAL if wd else 1):
+        rng = np.random.default_rng(seed)
+        sd = kdis.make_two_terminal("zigzag", WD, LD)
+        vd = {st: rng.uniform(-wd / 2, wd / 2) for st in sd.sites()}
+        kdis.add_potential(sd, lambda st: vd[st])
+        acc.append(kdis.spin_conductance(sd.finalized(), Ed))
+    dis[wd] = {k: np.mean([a[k] for a in acc], 0) for k in acc[0]}
+    dis[wd]["cmin"] = min(a[k].min() for a in acc for k in SK)
+    dis[wd]["mixmax"] = max(np.abs(a["mix"]).max() for a in acc)
+w(f"**Desordem de Anderson no MoS2 SOC** (`add_potential`, V uniforme em [−w/2, w/2] por site, "
+  f"com a sobreposição S): fita zigzag {WD:g} Å (cutoff 3e-3 eV em H, 3e-4 em S), região de "
+  f"{LD:g} Å, média de {NREAL} realizações.")
+w("")
+w("| w (eV) | componente mínima | máx. \\|T − ΣT_σ'σ\\| | ⟨spin-flip⟩/⟨T⟩, \\|E\\| < 0,5 eV | "
+  "⟨spin-flip⟩/⟨T⟩, banda de condução (E > 0,9 eV) | ⟨spin-flip⟩/⟨T⟩, valência (E < −1 eV) |")
+w("|---|---|---|---|---|---|")
+for wd, d in dis.items():
+    fl, T = d["ud"] + d["du"], d["total"]
+
+    def ratio(msk):
+        return fl[msk].sum() / max(T[msk].sum(), 1e-12)
+    w(f"| {wd:g} | {d['cmin']:+.1e} | {d['mixmax']:.1e} | {ratio(np.abs(Ed) < 0.5):.1e} | "
+      f"{ratio(Ed > 0.9):.1e} | {ratio(Ed < -1.0):.1e} |")
+w("")
+w("- A desordem não depende do spin: o spin-flip vem do SOC. Perto do E_F e na banda de condução "
+  "o SOC do MoS2 é do tipo Ising (conserva S_z) e a fração de spin-flip continua pequena mesmo "
+  "com T bem reduzida. Na valência, onde o SOC mistura os spins, o espalhamento pela desordem "
+  "aumenta a fração de spin-flip.")
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2))
+for i, (wd, d) in enumerate(dis.items()):
+    a1.plot(Ed, d["total"], color=f"C{i}", lw=1.2, label=f"T, w = {wd:g} eV")
+    a2.plot(Ed, (d["ud"] + d["du"]) / np.maximum(d["total"], 1e-9), color=f"C{i}", lw=1.2,
+            label=f"w = {wd:g} eV")
+a1.set_xlabel(r"$E - E_F$ (eV)"); a1.set_ylabel(r"$\langle T\rangle$ ($e^2/h$)"); a1.legend(fontsize=8)
+a1.set_title(f"MoS$_2$ SOC zigzag {WD:g} Å, Anderson disorder ({NREAL} realizations)", fontsize=9)
+a2.set_yscale("log"); a2.set_ylim(1e-4, 1)
+a2.set_xlabel(r"$E - E_F$ (eV)")
+a2.set_ylabel(r"$(\langle T_{\uparrow\downarrow}\rangle + \langle T_{\downarrow\uparrow}\rangle)/\langle T\rangle$")
+a2.set_title("spin-flip fraction (projection: modes)", fontsize=9); a2.legend(fontsize=8)
+fig.tight_layout(); fig.savefig(os.path.join(OUT, "soc_disorder_spin_flip.png"), dpi=150)
+plt.close(fig)
+w("")
+w("![desordem](soc_disorder_spin_flip.png)")
+w(f"\nTempo: {time.time() - t0:.0f} s.")
+w("")
+
+# ---- 4f. I-V
 if not cli.skip_iv:
-    w("### 4d. Curvas I-V resolvidas em spin (MoS2 SOC, `run_iv`)")
+    w("### 4f. Curvas I-V resolvidas em spin (MoS2 SOC, `run_iv`)")
     w("")
     t0 = time.time()
     energies, biases, res = ksoc.run_iv((WS, WS), vmax=3.0, nv=31, de=0.02, length=20.0,
