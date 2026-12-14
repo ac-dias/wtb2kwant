@@ -348,10 +348,15 @@ def _ribbon_frame(period):
     return T, t, n
 
 
+# margem das formas (Å): as posições em SITES têm ruído de arredondamento (~1e-5 Å);
+# com margem menor, sítios sobre a fronteira entram na região mas não no lead
+GEOM_TOL = 1e-3
+
+
 def _ribbon_shape(period, width, lat):
     """Faixa 0 <= (r - r0)·n < width, com r0 escolhido para incluir a célula 0."""
     T, t, n = _ribbon_frame(period)
-    u0 = min(np.dot(s["pos"], n) for s in SITES) - 1e-6
+    u0 = min(np.dot(s["pos"], n) for s in SITES) - GEOM_TOL
 
     def shape(site):
         u = np.dot(site.pos, n) - u0
@@ -430,7 +435,7 @@ def make_two_terminal(kind="zigzag", width=20.0, length=30.0, supercell=None, sp
         print(f"[make_two_terminal] {kind}: length {length:g} Å < célula do lead "
               f"({N} x {np.linalg.norm(T):.3f} Å); usando {lmin:.2f} Å")
         length = lmin
-    v0 = min(np.dot(s["pos"], t) for s in SITES) - 1e-6
+    v0 = min(np.dot(s["pos"], t) for s in SITES) - GEOM_TOL
 
     def shape(site):
         v = np.dot(site.pos, t) - v0
@@ -562,7 +567,7 @@ def make_sheet_two_terminal(kind="zigzag", length=30.0, transverse=None, tsuperc
         print(f"[make_sheet_two_terminal] {kind}: length {length:g} Å < célula do lead "
               f"({N} x {lt:.3f} Å); usando {lmin:.2f} Å")
         length = lmin
-    u0 = min(np.dot(s["pos"], e) for s in SITES) - 1e-6
+    u0 = min(np.dot(s["pos"], e) for s in SITES) - GEOM_TOL
     sym = kwant.TranslationalSymmetry(lat.vec(tuple(tsupercell * x for x in tvec)))
     for sub in lat.sublattices:
         # domínio fundamental na direção b igual ao do lead (base (b, T)), senão o
