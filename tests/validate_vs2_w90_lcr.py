@@ -11,9 +11,10 @@ acordo de ~1e-3 ou melhor, exceto a menos de ~eta de uma borda de banda.
 
     WANNIER90_X=/caminho/wannier90.x python tests/validate_vs2_w90_lcr.py [--quick]
 
-O wannier90.x 3.1.0 original dá segfault com tran_read_ht = true (fermi_energy_list não alocado e
-kmesh_get sem k-pontos), e usa eta = 5e-4 eV fixo nos leads (perto das bordas de banda isso tira até
-0,7 de T): compile-o com tests/w90_tran_read_ht.patch (corrige os dois e põe eta = 1e-5 eV).
+Nem o wannier90.x 3.1.0 nem o 4.0.4 originais rodam com tran_read_ht = true (segfault em fermi_energy_list; a v3 ainda
+chama kmesh_get sem k-pontos e a v4 ainda lê .mmn/.eig), e as duas usam eta = 5e-4 eV fixo nos leads (perto das bordas
+de banda isso tira até 0,7 de T). Compile com tests/w90_tran_read_ht_v3.patch (3.1.0) ou tests/w90_tran_read_ht_v4.patch
+(4.0.4; rode com WANNIER90_V4=1, que acrescenta ao .win as chaves que a v4 exige). Os dois põem eta = 1e-5 eV.
 
 Saída: tests/results/vs2_w90_lcr/ (REPORT.md, comparison.png, *.dat).
 """
@@ -86,12 +87,13 @@ def build_system(km, disordered):
 
 
 def cell_blocks(km, fsyst, cells, N, ncell, spin):
-    """Matriz H da região restrita a um spin, fatiada em ncell x ncell blocos (mesma ordem
-    de orbitais em todas as células)."""
+    """Matriz H da região restrita a um spin (spin=None: todos os orbitais, H complexa), fatiada em
+    ncell x ncell blocos (mesma ordem de orbitais em todas as células)."""
     H = fsyst.hamiltonian_submatrix(params=km._params(0.0), sparse=False)
-    assert np.abs(H.imag).max() < 1e-5, "H complexo: o Wannier90 só lê matrizes reais"
-    H = H.real
-    spins = km.orbital_spins()
+    if spin is not None:
+        assert np.abs(H.imag).max() < 1e-5, "H complexo: o Wannier90 só lê matrizes reais"
+        H = H.real
+    spins = km.orbital_spins() if spin is not None else None
     first = {i0: (norb, o0) for i0, norb, o0 in fsyst.site_ranges}
     starts = sorted(first)
     order = [[] for _ in range(ncell)]
@@ -100,7 +102,7 @@ def cell_blocks(km, fsyst, cells, N, ncell, spin):
         j = max(k for k in starts if k <= i)
         norb, o0 = first[j]
         o = o0 + (i - j) * norb
-        msk = spins[s.family.name] == spin
+        msk = spins[s.family.name] == spin if spin is not None else np.ones(norb, bool)
         key = (s.family.name, int(s.tag[1]), int(s.tag[0] - n0 - cells[i] * N))
         order[cells[i]].append((key, [o + k for k in range(norb) if msk[k]]))
     idx = [np.array([o for _, ol in sorted(c, key=lambda z: z[0]) for o in ol]) for c in order]
@@ -150,9 +152,12 @@ tran_num_lc = {m}
 tran_num_cr = {m}
 tran_num_bandc = {2 * m}
 tran_win_min = {e0}
-tran_win_max = {e1}
+tran_win_max = {e1 + 0.01 * de}
 tran_energy_step = {de}
 """)
+        if os.environ.get("WANNIER90_V4"):   # a v4 exige estas chaves, mesmo sem usá-las (a v3.1.0 recusa num_wann)
+            f.write(f"num_wann = {m}\nmp_grid = 1 1 1\nfermi_energy = 0.0\n"
+                    "begin unit_cell_cart\n 10 0 0\n 0 10 0\n 0 0 10\nend unit_cell_cart\n")
 
 
 def run_w90(exe, d):
@@ -173,7 +178,7 @@ def main():
     a = ap.parse_args()
     exe = os.environ.get("WANNIER90_X") or shutil.which("wannier90.x")
     if not exe:
-        sys.exit("defina WANNIER90_X=/caminho/wannier90.x (build com tests/w90_tran_read_ht.patch)")
+        sys.exit("defina WANNIER90_X=/caminho/wannier90.x (build com tests/w90_tran_read_ht_v3.patch ou _v4.patch)")
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="vs2_lcr_")
     km = load_module(f"{tmp}/kwant_vs2.py")
@@ -214,7 +219,7 @@ def main():
     for (label, name), (q, tk, m) in results.items():
         dd = q - tk
         rep.append(f"| {label} | {name} | {m} | {np.abs(dd).max():.2e} | {np.sqrt(np.mean(dd**2)):.2e} | {tk.mean():.3f} |\n")
-    rep.append('\nNotas: (1) o Wannier90 usa eta fixo nos leads: com o eta original (5e-4 eV) o desvio chegou a 0,70 nos\npontos E = -0,750 e 1,125 eV (T = 3 e 7 no Kwant); com eta = 1e-5 eV (tests/w90_tran_read_ht.patch) sobra só\nE = -0,750 eV (spin up, sistema ideal), colado numa borda de banda (T_W90 = 2,965 contra 3, e 2,999 em E = -0,74).\n(2) Fora desse ponto o acordo é de 8e-4 no caso desordenado e de 5e-5 (spin dn) a 1e-4 no ideal.\n(3) O H da região é o mesmo nos dois códigos (a matriz do Kwant), então isto compara o algoritmo de transporte\n(funções de Green de superfície e de Landauer) e não a conversão do hamiltoniano.\n')
+    rep.append('\nNotas: (1) o Wannier90 usa eta fixo nos leads: com o eta original (5e-4 eV) o desvio chegou a 0,70 nos\npontos E = -0,750 e 1,125 eV (T = 3 e 7 no Kwant); com eta = 1e-5 eV (tests/w90_tran_read_ht_v3.patch ou _v4.patch) sobra só\nE = -0,750 eV (spin up, sistema ideal), colado numa borda de banda (T_W90 = 2,965 contra 3, e 2,999 em E = -0,74).\n(2) Fora desse ponto o acordo é de 8e-4 no caso desordenado e de 5e-5 (spin dn) a 1e-4 no ideal.\n(3) O H da região é o mesmo nos dois códigos (a matriz do Kwant), então isto compara o algoritmo de transporte\n(funções de Green de superfície e de Landauer) e não a conversão do hamiltoniano.\n')
     try:
         import matplotlib
         matplotlib.use("Agg")

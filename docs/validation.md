@@ -201,7 +201,7 @@ The only real spin-polarized Wannier90 data set is monolayer VS₂ (PBE, VASP, 1
 
 `tests/validate_vs2_w90_lcr.py` compares the transmission with that of Wannier90 itself (`transport = true`, `transport_mode = lcr`, `tran_read_ht = true`). The Hamiltonian of a zigzag ribbon (W = 12 Å, 6 lead cells) is cut by lead cell and by spin from the Kwant system and written as `seed_htL/htR/htC/htLC/htCR.dat`; since the two spins do not mix, each spin is one Wannier90 run. Two systems: the pristine ribbon, and one with a 0.4 eV barrier in the two central cells plus ±0.15 eV Anderson disorder in the conductor. Both codes use the same matrix, so this checks the transport algorithm (surface Green's functions and Landauer formula), not the conversion.
 
-![Figure 9](figures/vs2_w90_lcr.png)
+![Figure 13](figures/vs2_w90_lcr.png)
 
 | system | spin | max abs(ΔT) | rms |
 |---|---|---|---|
@@ -210,7 +210,33 @@ The only real spin-polarized Wannier90 data set is monolayer VS₂ (PBE, VASP, 1
 | disordered | up | 8.0e-4 | 1.5e-4 |
 | disordered | down | 5.6e-4 | 9.2e-5 |
 
-The unmodified `wannier90.x` 3.1.0 cannot run this: with `tran_read_ht = true` it segfaults (`fermi_energy_list` is never allocated, and `kmesh_get` runs without k points), and the imaginary energy added to the lead surface Green's functions is fixed at $\eta=5\times10^{-4}$ eV, which removes up to 0.7 $e^2/h$ from $T$ close to a band edge (two energies out of 41 in the pristine ribbon). `tests/w90_tran_read_ht.patch` fixes the first two and sets $\eta=10^{-5}$ eV; build Wannier90 with it and set `WANNIER90_X`. The wall time is dominated by Wannier90 (about 12 s per energy for 4 cells of 275 orbitals).
+Neither the unmodified `wannier90.x` 3.1.0 nor 4.0.4 can run this: with `tran_read_ht = true` both segfault (`fermi_energy_list` is never allocated; 3.1.0 also runs `kmesh_get` without k points, and 4.0.4 still tries to read `seed.mmn`/`seed.eig`), and both fix the imaginary energy added to the lead surface Green's functions at $\eta=5\times10^{-4}$ eV, which removes up to 0.7 $e^2/h$ from $T$ close to a band edge (two energies out of 41 in the pristine ribbon). `tests/w90_tran_read_ht_v3.patch` (3.1.0) and `tests/w90_tran_read_ht_v4.patch` (4.0.4) fix the crashes and set $\eta=10^{-5}$ eV; build Wannier90 with one of them, set `WANNIER90_X` and, for version 4, `WANNIER90_V4=1` (version 4 insists on dummy `num_wann`, `mp_grid`, `fermi_energy` and `unit_cell_cart` keys in the `.win`, which version 3.1.0 rejects). Both versions agree with Kwant to the same accuracy (quick run with 4.0.4: 1.5e-4 disordered, 1.7e-5 pristine). The wall time is dominated by Wannier90 (about 12 s per energy for 4 cells of 275 orbitals).
+
+## Spin-orbit VS₂ and the Wannier90 transport module {#vs2-soc-w90}
+
+The Wannier90 transport module reads only real matrices, and a model with spin-orbit coupling is complex. A Hermitian $H=A+iB$ is equivalent to the real symmetric matrix $\begin{pmatrix}A&-B\\B&A\end{pmatrix}$, which preserves products and adjoints, so Wannier90 applied to it returns $T(H)+T(H^*)=2\,T(H)$ exactly. `tests/validate_vs2_soc_w90_lcr.py` uses this on the HSE06 + SOC VS₂ model (22 Wannier functions, `tests/data/vs2_hse_soc`), for a zigzag ribbon of W = 6 Å (280 spinor orbitals, 560 real ones per lead cell, 5+2 cells), pristine and with the same barrier and Anderson disorder as above. The total transmission of Kwant is compared with half of the Wannier90 one at 31 energies.
+
+![Figure 14](figures/vs2_soc_w90_lcr.png)
+
+| system | max abs(ΔT) | rms |
+|---|---|---|
+| pristine | 5.4e-6 | 1.0e-6 |
+| disordered | 2.0e-3 | 3.6e-4 |
+
+The largest deviation of the disordered ribbon is at $E=-1.0$ eV ($T=2.105$ in Kwant, 2.107 in Wannier90); it was not examined further. Only the total transmission is compared: Wannier90 has no spin-resolved output. The same patched `wannier90.x` is needed (previous section).
+
+## MoS₂ from SIESTA 5 and TBtrans {#siesta-tbtrans}
+
+`tests/validate_mos2_siesta_tbtrans.py` compares the transmission with that of TBtrans (SIESTA 5.4.1) on exactly the same Hamiltonian. SIESTA runs monolayer MoS₂ at the PBE level (default DZP basis, 18×18×1 k points; `tests/data/mos2_siesta_pbe`, with the pseudopotentials taken from the SIESTA basis set); the bands of the converted model agree with the SIESTA `.EIG` file to 0.02 meV. A basis block with very diffuse functions was tried first and abandoned: its overlap matrix is almost singular (smallest eigenvalue $3\times10^{-7}$), which breaks the generalized eigenproblem in both codes. The same zigzag ribbon (4 rows of unit cells, an electrode of 2 periods, a device of 4+2 cells) is built from the HSX file with `sisl` for TBtrans and from `tb-NP.dat` by `wtb2kwant` for Kwant, with the same barrier (0.4 eV in the two central cells) and the same Anderson disorder (±0.15 eV per atom, entering as $V_{ab}=(V_a+V_b)S_{ab}/2$ in both).
+
+![Figure 15](figures/mos2_siesta_tbtrans.png)
+
+| system | energies | max abs(ΔT) | rms |
+|---|---|---|---|
+| pristine (T = channels) | 80 | 8.0e-5 | 2.3e-5 |
+| barrier + disorder | 80 | 3.0e-4 | 6.3e-5 |
+
+The residual was not traced to a single cause (`TBT.Elecs.Eta` is 10⁻⁶ eV and the HSX file is single precision). The pristine zigzag ribbon carries one conducting edge channel inside the gap ($|E-E_F|<0.8$ eV), as in the Wannier90 model. Run `python tests/validate_mos2_siesta_tbtrans.py` (needs an environment with `sisl` and `tbtrans`, set `SISL_ENV_BIN`).
 
 ## Running the tests
 
@@ -220,6 +246,8 @@ python tests/validate_mos2_np.py            # Wannier90 MoS2, full report (~13 m
 python tests/validate_mos2_yaehmop_np.py    # non-orthogonal MoS2 (~3 min)
 python tests/validate_spin.py               # SP and SOC (~40 min)
 python tests/validate_sheet.py              # infinite sheet (~22 min)
+python tests/validate_vs2_soc_w90_lcr.py    # VS2 SOC vs Wannier90 lcr (~25 min; needs the patched wannier90.x)
+python tests/validate_mos2_siesta_tbtrans.py   # SIESTA 5 + TBtrans, MoS2 (~4 min; needs sisl and tbtrans)
 WANNIER90_X=/path/to/patched/wannier90.x python tests/validate_vs2_w90_lcr.py   # VS2 vs Wannier90 lcr (~15 min)
 ```
 

@@ -34,7 +34,7 @@
 \title{\includegraphics[width=0.32\linewidth]{figures/wtb2kwant_logo.png}\\[10pt]
 \tool{} --- User Manual\\[4pt]
 \large From \wtb{} tight-binding Hamiltonians to Kwant transport scripts}
-\author{Version 0.5.0}
+\author{Version 0.5.1}
 \date{\today}
 
 \begin{document}
@@ -89,7 +89,7 @@ $\;\longrightarrow\;$ \tool{} $\;\longrightarrow\;$
         (Section~\ref{sec:validation}).
 \end{itemize}
 
-\paragraph{Status (v0.5.0).}
+\paragraph{Status (v0.5.1).}
 \begin{itemize}[nosep]
   \item Supported:
         \begin{itemize}[nosep]
@@ -1156,6 +1156,69 @@ circles: Kwant on 48) and of 20\,\AA{} ribbons (dashed, $T$ divided by the nomin
 \label{fig:sheet-ribbons}
 \end{figure}
 
+\subsection{Ferromagnetic VS$_2$ and the Wannier90 transport module}\label{sec:val-vs2}
+The only real spin-polarized Wannier90 data set is monolayer VS$_2$ (PBE, VASP, $1\,\mu_B$ per cell;
+two Wannier90 runs, up and down; \code{tests/data/vs2\_pbe\_sp}, converted with \code{wannier2wtb.py}).
+Its bands agree with the VASP \code{EIGENVAL} to 0.5\,meV for both spins, and the zigzag and armchair
+ribbons give $T=$ number of channels to $10^{-11}$. This data set exposed a bug that is now fixed: the
+site positions in the script have rounding noise of $\sim10^{-5}$\,\AA{} and the shape margins were
+$10^{-6}$\,\AA{}, so that boundary sites entered the region but not the lead; the margin is now
+\code{GEOM\_TOL} $=10^{-3}$\,\AA.
+
+\code{tests/validate\_vs2\_w90\_lcr.py} compares the transmission with that of Wannier90 itself
+(\code{transport = true}, \code{transport\_mode = lcr}, \code{tran\_read\_ht = true}). The Hamiltonian of
+a zigzag ribbon ($W=12$\,\AA, 6 lead cells) is cut by lead cell and by spin from the Kwant system,
+including a 0.4\,eV barrier and Anderson disorder ($\pm0.15$\,eV), and written as \code{seed\_ht*.dat}.
+The agreement is $5\times10^{-5}$ to $8\times10^{-4}$, except at one band-edge energy of the pristine
+spin-up ribbon ($3.5\times10^{-2}$). Neither the unmodified Wannier90 3.1.0 nor 4.0.4 runs this mode:
+with \code{tran\_read\_ht = true} both crash (\code{fermi\_energy\_list} is never allocated; 3.1.0 also
+runs \code{kmesh\_get} without k points; 4.0.4 still reads \code{seed.mmn}), and both fix the imaginary
+energy of the lead surface Green's functions at $\eta=5\times10^{-4}$\,eV, which removes up to
+$0.7\,e^2/h$ near band edges. \code{tests/w90\_tran\_read\_ht\_v3.patch} and
+\code{tests/w90\_tran\_read\_ht\_v4.patch} fix the crashes and set $\eta=10^{-5}$\,eV; the script needs
+\code{WANNIER90\_X} (and \code{WANNIER90\_V4=1} for version 4, which insists on dummy \code{num\_wann},
+\code{mp\_grid}, \code{fermi\_energy} and \code{unit\_cell\_cart} keys). Both versions agree with Kwant
+to the same accuracy.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/vs2_w90_lcr.png}
+\caption{Ferromagnetic VS$_2$ zigzag ribbon: Kwant against Wannier90 \code{lcr} transport, per spin,
+pristine and with barrier plus disorder.}
+\end{figure}
+
+\subsection{Spin-orbit VS$_2$ and the Wannier90 transport module}\label{sec:val-vs2-soc}
+Wannier90 transport reads only real matrices, but a Hermitian $H=A+iB$ is equivalent to the real
+symmetric $\begin{pmatrix}A&-B\\B&A\end{pmatrix}$, which preserves products and adjoints, so Wannier90
+returns exactly $T(H)+T(H^*)=2\,T(H)$. \code{tests/validate\_vs2\_soc\_w90\_lcr.py} uses this with the
+HSE06 + SOC VS$_2$ model (22 Wannier functions, \code{tests/data/vs2\_hse\_soc}) for a zigzag ribbon of
+$W=6$\,\AA{} (560 real orbitals per cell, 5+2 cells), at 31 energies: the maximum difference between
+the total transmission of Kwant and half the Wannier90 one is $5.4\times10^{-6}$ (pristine) and
+$2.0\times10^{-3}$ (disordered; the largest deviation, at $E=-1.0$\,eV, was not examined). Only the
+total transmission is compared.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/vs2_soc_w90_lcr.png}
+\caption{VS$_2$ with spin-orbit coupling: Kwant against half of the Wannier90 transmission of the real embedding.}
+\end{figure}
+
+\subsection{MoS$_2$ from SIESTA 5 and TBtrans}\label{sec:val-tbtrans}
+\code{tests/validate\_mos2\_siesta\_tbtrans.py} compares the transmission with that of TBtrans on exactly
+the same Hamiltonian. SIESTA 5.4.1 runs monolayer MoS$_2$ at the PBE level (default DZP basis,
+$18\times18\times1$ k points; \code{tests/data/mos2\_siesta\_pbe}); the bands of the converted model agree
+with the SIESTA \code{.EIG} file to 0.02\,meV. A basis block with very diffuse functions was tried first
+and abandoned: its overlap matrix is almost singular (smallest eigenvalue $3\times10^{-7}$). The same
+zigzag ribbon (4 rows of unit cells, electrode of 2 periods, device of 4+2 cells) is built from the HSX
+file with \code{sisl} for TBtrans and from \code{tb-NP.dat} for Kwant, with the same barrier (0.4\,eV) and
+Anderson disorder ($\pm0.15$\,eV per atom, $V_{ab}=(V_a+V_b)S_{ab}/2$ in both). On 80 energies the
+maximum difference is $8.0\times10^{-5}$ (pristine, $T=$ channels) and $3.0\times10^{-4}$ (barrier plus
+disorder); the residual was not traced to a single cause. The environment with \code{sisl} and
+\code{tbtrans} is set with \code{SISL\_ENV\_BIN}.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/mos2_siesta_tbtrans.png}
+\caption{MoS$_2$ (SIESTA 5, PBE): Kwant against TBtrans, pristine ribbon and ribbon with barrier and disorder.}
+\end{figure}
+
 \subsection{Running the tests}
 \begin{lstlisting}[language=bash]
 python -m pytest -q                         # fast regression tests (~7 min)
@@ -1163,6 +1226,9 @@ python tests/validate_mos2_np.py            # Wannier90 MoS2, full report (~13 m
 python tests/validate_mos2_yaehmop_np.py    # non-orthogonal MoS2 (~3 min)
 python tests/validate_spin.py               # SP and SOC (~40 min)
 python tests/validate_sheet.py              # infinite sheet (~22 min)
+python tests/validate_vs2_w90_lcr.py        # VS2 SP vs Wannier90 lcr (patched wannier90.x)
+python tests/validate_vs2_soc_w90_lcr.py    # VS2 SOC vs Wannier90 lcr (~25 min)
+python tests/validate_mos2_siesta_tbtrans.py  # SIESTA 5 + TBtrans (~4 min)
 \end{lstlisting}
 \code{validate\_mos2\_yaehmop\_np.py} (non-orthogonal, about 3\,min) uses
 \code{tests/data/mos2\_yaehmop\_np} (override with \code{WTB2KWANT\_MOS2\_YAEHMOP\_DIR}).
@@ -1186,14 +1252,14 @@ run takes about 13\,min on 12 cores.
         reference band structures.
   \item \textbf{Pending tests: inputs and band structures.}
         \begin{itemize}[nosep]
-          \item Wannier90 SP: no data set yet (two \code{.wout} files, up and down);
-          \item Wannier90 SOC: no data set yet, needed to test \code{--soc-spin-order} on
-                real data;
+          \item Wannier90 SOC: the HSE06 VS$_2$ set validates the total transport, but the spin
+                order of the Wannier functions is not recorded in \code{hr.dat}, so
+                \code{--soc-spin-order} is untested on real data;
           \item CRYSTAL SP: a correct \code{.ham} is needed; the current h-BN file is not
                 Hermitian (Section~\ref{sec:val-spin}). A reduced copy is in the automated
                 tests, which check that the reader reproduces the file;
-          \item SIESTA and DFTB+ inputs on 2D systems. The available SIESTA example
-                (Sn$_3$O$_4$) is 3D, and the DFTB+ example has no geometry.
+          \item DFTB+ input on a 2D system (the example has no geometry); SIESTA is validated on
+                MoS$_2$ (Section~\ref{sec:val-tbtrans});
         \end{itemize}
   \item \textbf{Pending tests: transport separated by spin channel.} Already validated: an
         exact synthetic ferromagnet, graphene SP (FHI-aims, also in the automated tests),
@@ -1202,8 +1268,6 @@ run takes about 13\,min on 12 cores.
         the scattering region (transverse exchange field, exact; Anderson disorder in
         MoS$_2$ SOC) (Section~\ref{sec:val-spin}). Still pending:
         \begin{itemize}[nosep]
-          \item a real magnetic SP system (ferromagnetic or half-metallic 2D crystal) with
-                reference data;
           \item the SOC components $T_{\uparrow\uparrow}$, $T_{\downarrow\downarrow}$,
                 $T_{\uparrow\downarrow}$, $T_{\downarrow\uparrow}$ against an independent
                 spin-resolved NEGF code (e.g.\ TBtrans) on the same Hamiltonian;

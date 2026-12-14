@@ -222,6 +222,8 @@ def read_basis(path: str) -> list:
             if not ln:
                 continue
             t = ln.split()
+            if not t[0].lstrip("+-").isdigit():     # cabeçalho "bindex aspecie ax ay az l m spin orbital" (interfaces novas)
+                continue
             out.append(BasisOrbital(int(t[0]), t[1], np.array([float(x) for x in t[2:5]]),
                                     int(t[5]), int(t[6]), int(t[7])))
     out.sort(key=lambda o: o.index)

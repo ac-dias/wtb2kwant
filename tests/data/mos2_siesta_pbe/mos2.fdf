@@ -1,0 +1,39 @@
+SystemName  MoS2 monolayer (PBE, DZP)
+SystemLabel mos2
+NumberOfSpecies 2
+NumberOfAtoms   3
+%block ChemicalSpeciesLabel
+ 1 42 Mo
+ 2 16 S
+%endblock ChemicalSpeciesLabel
+LatticeConstant 1.0 Ang
+%block LatticeVectors
+  3.185000  0.000000  0.000000
+ -1.592500  2.758291  0.000000
+  0.000000  0.000000  20.000000
+%endblock LatticeVectors
+AtomicCoordinatesFormat Fractional
+%block AtomicCoordinatesAndAtomicSpecies
+ 0.333333333333  0.666666666667  0.500000000000  1
+ 0.666666666667  0.333333333333  0.421750000000  2
+ 0.666666666667  0.333333333333  0.578250000000  2
+%endblock AtomicCoordinatesAndAtomicSpecies
+XC.functional GGA
+XC.authors    PBE
+MeshCutoff    300 Ry
+PAO.BasisSize DZP
+PAO.EnergyShift 0.02 Ry
+
+SpinPolarized false
+SolutionMethod diagon
+ElectronicTemperature 25 meV
+DM.Tolerance 1.d-6
+DM.MixingWeight 0.2
+MaxSCFIterations 100
+%block kgrid.MonkhorstPack
+ 18 0 0 0.0
+ 0 18 0 0.0
+ 0 0 1 0.0
+%endblock kgrid.MonkhorstPack
+SaveHS true
+WriteMullikenPop 1

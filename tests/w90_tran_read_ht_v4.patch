@@ -1,0 +1,54 @@
+Patch for Wannier90 4.0.4 (src/wannier90_readwrite.F90, src/wannier_prog.F90, src/transport.F90), used by
+tests/validate_vs2_w90_lcr.py with WANNIER90_V4=1. Apply from the Wannier90 root:
+  patch -p1 < w90_tran_read_ht_v4.patch
+and rebuild (cp config/make.inc.gfort make.inc; make wannier). Three changes:
+ 1. wannier90_readwrite.F90: with transport = true and tran_read_ht = true, fermi_energy_list is never read, and the
+    summary printout then segfaults on size(fermi_energy_list). Skip that printout when it is not allocated.
+ 2. wannier_prog.F90: the program still reads seed.mmn / seed.eig in this mode. Skip overlaps, disentanglement,
+    Wannierisation and plotting when tran_read_ht is set (v3.1.0 did this inside the input reader).
+ 3. transport.F90: eta, the imaginary part added to the energy in the lead surface Green functions, is hard-coded to
+    5e-4 eV (as in 3.1.0), which removes up to 0.7 e2/h from T near band edges. Changed to 1e-5 eV (a choice).
+The v3.1.0 kmesh_get problem is gone. The .win still needs num_wann, mp_grid, fermi_energy and unit_cell_cart in v4
+(the script writes dummies with WANNIER90_V4=1); v3.1.0 rejects num_wann.
+
+--- a/src/transport.F90	2026-12-14 12:41:47.008912923 -0300
++++ b/src/transport.F90	2026-12-14 12:41:47.008912923 -0300
+@@ -87,7 +87,7 @@
+ 
+   private
+ 
+-  complex(kind=dp), parameter :: eta = (0.0_dp, 0.0005_dp) !! small complex number
++  complex(kind=dp), parameter :: eta = (0.0_dp, 0.00001_dp) !! small complex number
+ 
+   integer, parameter :: nterx = 50 !! nterx  = # of maximum iteration to calculate transfer matrix
+ 
+--- a/src/wannier90_readwrite.F90	2026-12-14 12:41:47.008912923 -0300
++++ b/src/wannier90_readwrite.F90	2026-12-14 12:41:47.008912923 -0300
+@@ -2304,7 +2304,10 @@
+         real_space_ham%translation_centre_frac(2), ',', &
+         real_space_ham%translation_centre_frac(3), '|'
+ 
+-      if (size(fermi_energy_list) == 1) then
++      ! patch: com tran_read_ht fermi_energy_list nunca e alocado (o bloco que o le e pulado)
++      if (.not. allocated(fermi_energy_list)) then
++        continue
++      else if (size(fermi_energy_list) == 1) then
+         write (stdout, '(1x,a46,10x,f8.3,13x,a1)') '|  Fermi energy (eV)                         :', fermi_energy_list(1), '|'
+       else
+         write (stdout, '(1x,a21,I8,a12,f8.3,a4,f8.3,a3,13x,a1)') '|  Fermi energy     :', size(fermi_energy_list), &
+--- a/src/wannier_prog.F90	2026-12-14 12:41:47.008912923 -0300
++++ b/src/wannier_prog.F90	2026-12-14 12:41:47.008912923 -0300
+@@ -280,6 +280,13 @@
+     end if
+   end if
+   ltran = (ltran .or. common_data%w90_calculation%transport)
++  ! patch: tran_read_ht le H dos arquivos h*.dat; nao ha .mmn/.eig/.amn nem Wannierise
++  if (common_data%w90_calculation%transport .and. common_data%tran%read_ht) then
++    lovlp = .false.
++    ldsnt = .false.
++    lwann = .false.
++    lplot = .false.
++  end if
+   ldsnt = (ldsnt .and. (nw < nb)) ! disentanglement only needed if space reduced
+   ! initial projection applies only to freshly read overlaps: a checkpoint
+   ! holds U and M already in the rotated gauge, as does disentanglement output

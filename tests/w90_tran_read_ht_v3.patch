@@ -1,5 +1,5 @@
 Patch for Wannier90 3.1.0 (src/parameters.F90, src/wannier_prog.F90, src/transport.F90), used by
-tests/validate_vs2_w90_lcr.py. Apply from the Wannier90 root:  patch -p1 < w90_tran_read_ht.patch
+tests/validate_vs2_w90_lcr.py. Apply from the Wannier90 root:  patch -p1 < w90_tran_read_ht_v3.patch
 and rebuild (make wannier). Three changes:
  1. parameters.F90: with transport = true and tran_read_ht = true, param_read skips the code that allocates
     fermi_energy_list, and param_write then segfaults on size(fermi_energy_list). Allocate it (= 0).

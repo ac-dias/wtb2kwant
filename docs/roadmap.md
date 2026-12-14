@@ -6,13 +6,11 @@
 
 -   **Pending tests: inputs and band structures.**
 
-    -   Wannier90 SP: no data set yet (two `.wout` files, up and down);
-
-    -   Wannier90 SOC: no data set yet, needed to test `--soc-spin-order` on real data;
+    -   Wannier90 SOC: the HSE06 VS₂ data set validates the total transport against Wannier90 itself, but the spin order of the Wannier functions is not recorded in `hr.dat`, so `--soc-spin-order` is still untested on real data;
 
     -   CRYSTAL SP: a correct `.ham` is needed; the current h-BN file is not Hermitian ([Spin-polarized and spin-orbit models](validation.md#spin-models)). A reduced copy is in the automated tests, which check that the reader reproduces the file;
 
-    -   SIESTA and DFTB+ inputs on 2D systems. The available SIESTA example (Sn$_3$O$_4$) is 3D, and the DFTB+ example has no geometry.
+    -   DFTB+ input on a 2D system (the example has no geometry). SIESTA is validated on monolayer MoS₂ ([SIESTA and TBtrans](validation.md#siesta-tbtrans));
 
 -   **Pending tests: transport separated by spin channel.** Already validated: an exact synthetic ferromagnet, graphene SP (FHI-aims, also in the automated tests), the SP channels against Kwant’s own conservation-law route, MoS₂ SOC ribbons, the independence of the SOC split from the lead interface, and spin flip created in the scattering region (transverse exchange field, exact; Anderson disorder in MoS₂ SOC) ([Spin-polarized and spin-orbit models](validation.md#spin-models)). Still pending:
 
