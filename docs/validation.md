@@ -195,6 +195,23 @@ Transport through the infinite MoS₂ monolayer ([Infinite sheet](script.md#shee
   <figcaption markdown="1">**Figure 12.** Conductance per width of the infinite sheet (lines: band count on 400 transverse momenta; circles: Kwant on 48) and of 20 Å ribbons (dashed, $T$ divided by the nominal width), per spin.</figcaption>
 </figure>
 
+## Ferromagnetic VS₂ and the Wannier90 transport module {#vs2-w90}
+
+The only real spin-polarized Wannier90 data set is monolayer VS₂ (PBE, VASP, 1 μB per cell; two Wannier90 runs, up and down; `tests/data/vs2_pbe_sp`, converted with `wannier2wtb.py`). Its bands agree with the VASP `EIGENVAL` to 0.5 meV for both spins, and the zigzag and armchair ribbons give $T=$ number of channels to $10^{-11}$ (`tests/test_vs2_sp.py`).
+
+`tests/validate_vs2_w90_lcr.py` compares the transmission with that of Wannier90 itself (`transport = true`, `transport_mode = lcr`, `tran_read_ht = true`). The Hamiltonian of a zigzag ribbon (W = 12 Å, 6 lead cells) is cut by lead cell and by spin from the Kwant system and written as `seed_htL/htR/htC/htLC/htCR.dat`; since the two spins do not mix, each spin is one Wannier90 run. Two systems: the pristine ribbon, and one with a 0.4 eV barrier in the two central cells plus ±0.15 eV Anderson disorder in the conductor. Both codes use the same matrix, so this checks the transport algorithm (surface Green's functions and Landauer formula), not the conversion.
+
+![Figure 9](figures/vs2_w90_lcr.png)
+
+| system | spin | max abs(ΔT) | rms |
+|---|---|---|---|
+| pristine | up | 3.5e-2 (at one band edge) | 5.5e-3 |
+| pristine | down | 5.0e-5 | 7.8e-6 |
+| disordered | up | 8.0e-4 | 1.5e-4 |
+| disordered | down | 5.6e-4 | 9.2e-5 |
+
+The unmodified `wannier90.x` 3.1.0 cannot run this: with `tran_read_ht = true` it segfaults (`fermi_energy_list` is never allocated, and `kmesh_get` runs without k points), and the imaginary energy added to the lead surface Green's functions is fixed at $\eta=5\times10^{-4}$ eV, which removes up to 0.7 $e^2/h$ from $T$ close to a band edge (two energies out of 41 in the pristine ribbon). `tests/w90_tran_read_ht.patch` fixes the first two and sets $\eta=10^{-5}$ eV; build Wannier90 with it and set `WANNIER90_X`. The wall time is dominated by Wannier90 (about 12 s per energy for 4 cells of 275 orbitals).
+
 ## Running the tests
 
 ```bash
@@ -203,6 +220,7 @@ python tests/validate_mos2_np.py            # Wannier90 MoS2, full report (~13 m
 python tests/validate_mos2_yaehmop_np.py    # non-orthogonal MoS2 (~3 min)
 python tests/validate_spin.py               # SP and SOC (~40 min)
 python tests/validate_sheet.py              # infinite sheet (~22 min)
+WANNIER90_X=/path/to/patched/wannier90.x python tests/validate_vs2_w90_lcr.py   # VS2 vs Wannier90 lcr (~15 min)
 ```
 
 `validate_mos2_yaehmop_np.py` (non-orthogonal, about 3 min) uses `tests/data/mos2_yaehmop_np` (override with `WTB2KWANT_MOS2_YAEHMOP_DIR`). The Wannier scripts use the MoS₂ data set that ships with the repository in `tests/data/mos2_np/` (`tb_hr.dat`, `wannier90.wout`, `wannier90.win` and the Wannier90 band-structure files). To use another data set, set the environment variable `WTB2KWANT_MOS2_DIR`. The validation script accepts `--quick` (no transmission in the example and no $I$–$V$, about 5 min) and `--skip-iv`. The full run takes about 13 min on 12 cores.

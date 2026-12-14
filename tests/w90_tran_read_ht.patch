@@ -1,0 +1,49 @@
+Patch for Wannier90 3.1.0 (src/parameters.F90, src/wannier_prog.F90, src/transport.F90), used by
+tests/validate_vs2_w90_lcr.py. Apply from the Wannier90 root:  patch -p1 < w90_tran_read_ht.patch
+and rebuild (make wannier). Three changes:
+ 1. parameters.F90: with transport = true and tran_read_ht = true, param_read skips the code that allocates
+    fermi_energy_list, and param_write then segfaults on size(fermi_energy_list). Allocate it (= 0).
+ 2. wannier_prog.F90: kmesh_get is called even though no unit cell or k points were read in this mode
+    ("Unable to satisfy B1 with any of the first 0 shells"). Skip it when tran_read_ht is set.
+ 3. transport.F90: the imaginary part eta added to the energy of the lead surface Green functions is a
+    hard-coded 5e-4 eV, which removes up to 0.7 e2/h from T near band edges of the VS2 ribbon (T = 3 and 7
+    in Kwant, 2.32 and 6.30 in Wannier90). Changed to 1e-5 eV. This one is a choice, not a bug fix.
+The unpatched code is unchanged elsewhere; the matrices read from seed_ht*.dat are real (double precision).
+
+--- a/src/parameters.F90	2026-12-14 11:39:09.228824563 -0300
++++ b/src/parameters.F90	2026-12-14 11:53:15.068809650 -0300
+@@ -1506,6 +1506,12 @@
+ 
+ 301 continue
+ 
++    ! patch: com tran_read_ht o trecho que aloca fermi_energy_list é pulado (segfault em param_write)
++    if (.not. allocated(fermi_energy_list)) then
++      allocate (fermi_energy_list(1))
++      fermi_energy_list(1) = 0.0_dp
++    end if
++
+     use_ws_distance = .true.
+     call param_get_keyword('use_ws_distance', found, l_value=use_ws_distance)
+ 
+--- a/src/wannier_prog.F90	2026-12-14 11:39:09.228824563 -0300
++++ b/src/wannier_prog.F90	2026-12-14 11:53:15.072809687 -0300
+@@ -128,7 +128,7 @@
+     time1 = io_time()
+     write (stdout, '(1x,a25,f11.3,a)') 'Time to read parameters  ', time1 - time0, ' (sec)'
+ 
+-    if (.not. explicit_nnkpts) call kmesh_get
++    if (.not. explicit_nnkpts .and. .not. (transport .and. tran_read_ht)) call kmesh_get   ! patch
+     time2 = io_time()
+     write (stdout, '(1x,a25,f11.3,a)') &
+       'Time to get kmesh        ', time2 - time1, ' (sec)'
+--- a/src/transport.F90	2026-12-14 11:56:30.746549698 -0300
++++ b/src/transport.F90	2026-12-14 11:53:15.080809759 -0300
+@@ -71,7 +71,7 @@
+ 
+   private
+ 
+-  complex(kind=dp), parameter :: eta = (0.0_dp, 0.0005_dp)
++  complex(kind=dp), parameter :: eta = (0.0_dp, 0.00001_dp)
+   !! small complex number
+ 
+   integer, parameter :: nterx = 50
